@@ -1,5 +1,9 @@
 # SpireAdvisor 도우미 (SpireAdvisor Companion for Android)
 
+[![Latest Release](https://img.shields.io/github/v/release/tasty-armystew/SpireAdvisorCompanion?label=Download%20APK&color=89B4FA&style=for-the-badge)](https://github.com/tasty-armystew/SpireAdvisorCompanion/releases/latest)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/tasty-armystew/SpireAdvisorCompanion/build.yml?branch=main&style=for-the-badge)](https://github.com/tasty-armystew/SpireAdvisorCompanion/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-A6E3A1.svg?style=for-the-badge)](LICENSE)
+
 안드로이드 기기에서 **Termux 설치나 터미널 명령어 입력 없이**, 클릭만으로 *Slay the Spire 2*의 [SpireAdvisor](https://github.com/YuuLuo/spire-advisor) 로컬 AI 추론 서버(`127.0.0.1:47800`), AI 모델(`.pt`), 모드(`.zip`)를 관리할 수 있는 오픈소스 컴패니언 앱입니다.
 
 > **100% 오픈소스 & 투명한 빌드**
