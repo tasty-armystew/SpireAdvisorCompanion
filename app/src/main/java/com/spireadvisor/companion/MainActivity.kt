@@ -377,12 +377,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupClicks() {
         tvAppVersion.setOnClickListener {
-            val cached = cachedAppUpdate
-            if (cached != null) {
-                showUpdatePrompt(cached)
-            } else {
-                checkAppUpdate(manual = true)
-            }
+            openReleasePicker()
         }
 
         tvCopyLog.setOnClickListener {
@@ -576,6 +571,67 @@ class MainActivity : AppCompatActivity() {
             tvAppVersion.setBackgroundColor(Color.parseColor("#F9E2AF"))
             tvAppVersion.setTextColor(Color.parseColor("#11111B"))
             showUpdatePrompt(info)
+        }
+    }
+
+    private fun openReleasePicker() {
+        val currentVer = getCurrentAppVersion()
+        tvAppVersion.text = "목록 조회 중..."
+        scope.launch {
+            try {
+                val releases = withContext(Dispatchers.IO) {
+                    RuntimeManager.fetchAppReleases()
+                }
+                val cached = cachedAppUpdate
+                if (cached != null) {
+                    tvAppVersion.text = "업데이트: ${cached.versionTag}"
+                } else {
+                    tvAppVersion.text = "앱 업데이트 확인"
+                }
+                if (releases.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "릴리즈 목록을 찾지 못했습니다.", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val labels = releases.map { (tag, isBeta) ->
+                    val kind = if (isBeta) "베타" else "정식"
+                    val cur = if (tag.removePrefix("v") == currentVer) " · 현재 버전" else ""
+                    "$tag [$kind]$cur"
+                }.toTypedArray()
+
+                if (!isFinishing && !isDestroyed) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("설치할 버전 선택 (현재: v$currentVer)")
+                        .setItems(labels) { _, which ->
+                            val (selectedTag, _) = releases[which]
+                            installSelectedTag(selectedTag)
+                        }
+                        .setNegativeButton("닫기", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                tvAppVersion.text = "앱 업데이트 확인"
+                Toast.makeText(this@MainActivity, "목록 조회 실패: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun installSelectedTag(tag: String) {
+        tvAppVersion.text = "링크 확인 중..."
+        scope.launch {
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    RuntimeManager.fetchApkForTag(tag)
+                }
+                if (info == null) {
+                    tvAppVersion.text = "앱 업데이트 확인"
+                    Toast.makeText(this@MainActivity, "$tag 에서 APK 파일을 찾지 못했습니다.", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                downloadAndInstallApk(info)
+            } catch (e: Exception) {
+                tvAppVersion.text = "앱 업데이트 확인"
+                Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

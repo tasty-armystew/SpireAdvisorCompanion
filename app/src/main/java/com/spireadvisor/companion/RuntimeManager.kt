@@ -23,7 +23,8 @@ object RuntimeManager {
     data class AppUpdateInfo(
         val versionTag: String,
         val apkUrl: String,
-        val apkName: String
+        val apkName: String,
+        val isPreRelease: Boolean = false
     )
 
     data class UpdateStatus(
@@ -488,15 +489,63 @@ object RuntimeManager {
         prefs(context).edit().putString("server_sha", latestSha ?: "installed").apply()
     }
 
+    fun fetchAppReleases(): List<Pair<String, Boolean>> {
+        val repo = "tasty-armystew/SpireAdvisorCompanion"
+        val html = runCatching { fetchText("https://github.com/$repo/releases") }.getOrNull()
+        if (!html.isNullOrEmpty()) {
+            val regex = Regex("""href="/$repo/releases/tag/(v[^"?#]+)"""")
+            val tags = regex.findAll(html)
+                .map { it.groupValues[1] }
+                .distinct()
+                .take(15)
+                .map { tag -> tag to (tag.contains("-beta") || tag.contains("-rc")) }
+                .toList()
+            if (tags.isNotEmpty()) return tags
+        }
+        // Fallback to GitHub API
+        val conn = (URL("https://api.github.com/repos/$repo/releases?per_page=15").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 15000
+            setRequestProperty("User-Agent", "SpireAdvisorCompanion/1.0")
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            if (conn.responseCode !in 200..299) error("릴리스 목록 조회 실패: HTTP ${conn.responseCode}")
+            val arr = org.json.JSONArray(conn.inputStream.bufferedReader().readText())
+            val out = mutableListOf<Pair<String, Boolean>>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val tag = obj.optString("tag_name")
+                if (tag.startsWith("v")) {
+                    out.add(tag to obj.optBoolean("prerelease", false))
+                }
+            }
+            return out
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun fetchApkForTag(tag: String): AppUpdateInfo? {
+        val repo = "tasty-armystew/SpireAdvisorCompanion"
+        val assets = fetchReleaseAssetUrls(repo, tag)
+        val apk = assets.firstOrNull { (name, _) -> name.endsWith(".apk") } ?: return null
+        return AppUpdateInfo(
+            versionTag = tag,
+            apkUrl = apk.second,
+            apkName = apk.first,
+            isPreRelease = tag.contains("-beta") || tag.contains("-rc")
+        )
+    }
+
     fun checkAppUpdate(currentVersion: String): AppUpdateInfo? {
         val repo = "tasty-armystew/SpireAdvisorCompanion"
         val latestTag = fetchLatestReleaseTag(repo)
         if (!latestTag.startsWith("v") || !isNewerVersion(latestTag, currentVersion)) {
             return null
         }
-        val assets = fetchReleaseAssetUrls(repo, latestTag)
-        val apk = assets.firstOrNull { (name, _) -> name.endsWith(".apk") } ?: return null
-        return AppUpdateInfo(versionTag = latestTag, apkUrl = apk.second, apkName = apk.first)
+        return fetchApkForTag(latestTag)
     }
 
     fun downloadApkUpdate(
