@@ -561,23 +561,26 @@ object RuntimeManager {
         return dest
     }
 
-    private fun isNewerVersion(remote: String, current: String): Boolean {
-        fun parse(v: String): Pair<List<Int>, Boolean> {
+    fun isNewerVersion(remote: String, current: String): Boolean {
+        fun parse(v: String): Triple<List<Int>, Boolean, Int> {
             val clean = v.trim().removePrefix("v")
             val isPre = clean.contains("-")
             val nums = clean.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
-            return nums to isPre
+            val preNum = if (isPre) {
+                Regex("""(\d+)$""").find(clean.substringAfter("-"))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            } else 0
+            return Triple(nums, isPre, preNum)
         }
-        val (rNums, rPre) = parse(remote)
-        val (cNums, cPre) = parse(current)
+        val (rNums, rPre, rPreNum) = parse(remote)
+        val (cNums, cPre, cPreNum) = parse(current)
         val len = maxOf(rNums.size, cNums.size)
         for (i in 0 until len) {
             val r = rNums.getOrElse(i) { 0 }
             val c = cNums.getOrElse(i) { 0 }
             if (r != c) return r > c
         }
-        // Same numeric version: stable (non-pre) is newer than pre-release
-        return !rPre && cPre
+        if (rPre != cPre) return !rPre && cPre
+        return rPre && cPre && rPreNum > cPreNum
     }
 
     private fun fetchLatestReleaseTag(repo: String): String {

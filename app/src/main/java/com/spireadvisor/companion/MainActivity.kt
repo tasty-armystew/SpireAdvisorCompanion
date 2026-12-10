@@ -579,8 +579,11 @@ class MainActivity : AppCompatActivity() {
         tvAppVersion.text = "목록 조회 중..."
         scope.launch {
             try {
-                val releases = withContext(Dispatchers.IO) {
+                val allReleases = withContext(Dispatchers.IO) {
                     RuntimeManager.fetchAppReleases()
+                }
+                val upgradable = allReleases.filter { (tag, _) ->
+                    RuntimeManager.isNewerVersion(tag, currentVer)
                 }
                 val cached = cachedAppUpdate
                 if (cached != null) {
@@ -588,21 +591,20 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     tvAppVersion.text = "앱 업데이트 확인"
                 }
-                if (releases.isEmpty()) {
-                    Toast.makeText(this@MainActivity, "릴리즈 목록을 찾지 못했습니다.", Toast.LENGTH_SHORT).show()
+                if (upgradable.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "현재 최신 버전입니다 (v$currentVer)", Toast.LENGTH_SHORT).show()
                     return@launch
                 }
-                val labels = releases.map { (tag, isBeta) ->
+                val labels = upgradable.map { (tag, isBeta) ->
                     val kind = if (isBeta) "베타" else "정식"
-                    val cur = if (tag.removePrefix("v") == currentVer) " · 현재 버전" else ""
-                    "$tag [$kind]$cur"
+                    "$tag [$kind]"
                 }.toTypedArray()
 
                 if (!isFinishing && !isDestroyed) {
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle("설치할 버전 선택 (현재: v$currentVer)")
+                        .setTitle("업데이트 가능한 버전 (현재: v$currentVer)")
                         .setItems(labels) { _, which ->
-                            val (selectedTag, _) = releases[which]
+                            val (selectedTag, _) = upgradable[which]
                             installSelectedTag(selectedTag)
                         }
                         .setNegativeButton("닫기", null)
