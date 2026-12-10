@@ -10,15 +10,15 @@
 
 ## 주요 기능
 
-* **Termux 불필요 (완전 내장 런타임)**
-  * ARM64 안드로이드용 Python 3.14 + NumPy + PyTorch 런타임을 내장하여 별도 터미널 세팅 없이 앱 하나로 실행됩니다.
+* **Termux 불필요 (자동 런타임 설치)**
+  * 앱 첫 실행 시 ARM64 안드로이드용 Python 3.14 + NumPy + PyTorch 런타임(`py_runtime.tgz`)을 릴리즈에서 자동으로 1회 내려받아 설치합니다. (APK 본체 약 4.5MB 초경량 유지)
 * **원터치 AI 서버 제어 (`ForegroundService`)**
   * 버튼 하나로 `127.0.0.1:47800` AI 추론 서버를 백그라운드에 띄우고 상단바 알림으로 상태를 유지합니다.
   * 실시간 서버 로그 뷰어를 통해 동작 상태를 바로 확인할 수 있습니다.
 * **업데이트 확인 및 원클릭 다운로드**
-  * **AI 모델 (`.pt`)**: [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet/releases) 최신 릴리스 체크 및 자동 다운로드/압축 해제
+  * **AI 모델 (`.pt`)**: [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet/releases) 최신 릴리스 다운로드 및 업데이트 확인
   * **모드 (`.zip`)**: [YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor/releases) 최신 모드 파일을 스마트폰 `Download` 폴더로 저장
-  * **서버 리소스**: `server/` 및 `vocab/` 최신 커밋 체크 및 반영
+  * **서버 리소스**: `server/` 및 `vocab/` 최신 코드 다운로드 및 업데이트 확인
 * **STS2 런처 바로 실행**: [Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) (또는 DroidDeck) 원클릭 실행
 
 ---
@@ -26,17 +26,22 @@
 ## 사용 방법
 
 1. [Releases](../../releases) 페이지에서 최신 `SpireAdvisor-Companion-*.apk`를 다운로드해 설치합니다.
-2. 앱 실행 후 **AI 모델 (.pt) 관리** 카드에서 `업데이트 여부 확인` ➔ `모델 다운로드`를 눌러 AI 모델을 받습니다.
-3. **SpireAdvisor 모드 & 서버 리소스** 카드에서 `모드 업데이트 확인` ➔ `모드 받기`를 눌러 `Download/` 폴더에 모드 `.zip`을 받고, `Sts2MobileLauncher`의 MOD 관리에 추가합니다.
-4. **`[AI 서버 켜기]`** ➔ **`[STS2 런처 실행]`**을 누르면 게임 내에서 실시간 AI 추천이 작동합니다.
+   * *사이드로딩 오픈소스 앱이며, 앱 내부 폴더(`filesDir`)에서 Python 바이너리를 실행하기 위해 `targetSdk = 28`을 사용하므로 설치 시 **'출처를 알 수 없는 앱 허용'** 또는 Play Protect 확인 안내가 뜰 수 있습니다.*
+2. 앱을 처음 실행하면 상단 알림 권한 팝업이 뜨며(**허용** 권장), 백그라운드에서 Python + PyTorch 런타임을 자동으로 내려받아 준비합니다. (`런타임 준비됨` 표시)
+3. **AI 모델 (.pt) 관리** 카드에서 **`최신 AI 모델 다운로드`**를 눌러 AI 모델을 받습니다.
+4. **SpireAdvisor 모드 & 서버 리소스** 카드에서 **`최신 모드 받기`**와 **`최신 서버 코드 받기`**를 각각 누릅니다.
+   * `Download` 폴더에 저장된 `SpireAdvisor-*.zip` 모드는 `Sts2MobileLauncher`의 MOD 관리에 추가해 주세요.
+5. 런타임 · 모델 · 모드 · 서버 리소스 **4가지가 모두 준비되면** **`[AI 서버 켜기]`** 버튼이 파란색으로 활성화됩니다.
+6. **`[AI 서버 켜기]`** ➔ **`[STS2 런처 실행]`**을 누르면 게임 내에서 실시간 AI 추천이 작동합니다.
 
 ---
 
 ## 직접 빌드하기 (Reproducible Build)
 
 ```bash
-# 1. 공식 Termux ARM64 패키지, PyPI 의존성, SpireAdvisor 서버/단어장 조립
-python3 scripts/build_runtime.py
+# 1. 공식 Termux ARM64 패키지 및 PyPI 의존성으로 py_runtime.tgz 조립
+#    (PY_RUNTIME_OUT 미지정 시 app/src/main/assets/py_runtime.tgz 로 내장 빌드)
+PY_RUNTIME_OUT=dist/py_runtime.tgz python3 scripts/build_runtime.py
 
 # 2. Release APK 빌드
 ./gradlew assembleRelease
