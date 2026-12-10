@@ -175,6 +175,11 @@ def build_python_runtime():
             else:
                 os.remove(fp)
 
+    # Avoid shadowing /system/lib64/liblzma.so (needed by Android's libunwindstack.so for Xzs_Construct)
+    unversioned_lzma = os.path.join(clean_dir, "lib", "liblzma.so")
+    if os.path.lexists(unversioned_lzma):
+        os.remove(unversioned_lzma)
+
     py_tgz = os.environ.get("PY_RUNTIME_OUT") or os.path.join(ASSETS_DIR, "py_runtime.tgz")
     os.makedirs(os.path.dirname(os.path.abspath(py_tgz)), exist_ok=True)
     subprocess.run(["tar", "-czf", py_tgz, "-C", clean_dir, "."], check=True)

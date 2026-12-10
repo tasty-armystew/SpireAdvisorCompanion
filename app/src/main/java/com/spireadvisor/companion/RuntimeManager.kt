@@ -150,6 +150,8 @@ object RuntimeManager {
             File(pyDir, "bin").listFiles()?.forEach { f ->
                 runCatching { Os.chmod(f.absolutePath, 0b111_101_101) } // 0755
             }
+            // Avoid shadowing /system/lib64/liblzma.so (needed by Android libunwindstack.so)
+            runCatching { File(pyDir, "lib/liblzma.so").delete() }
             marker.writeText("ok")
         }
     }

@@ -133,6 +133,8 @@ class AdvisorServerService : Service() {
                 }
 
                 val pyRoot = RuntimeManager.pyRoot(this)
+                // Remove unversioned liblzma.so so /system/lib64/libunwindstack.so resolves Android's system liblzma.so
+                runCatching { java.io.File(pyRoot, "lib/liblzma.so").delete() }
                 val advRoot = RuntimeManager.advisorRoot(this)
                 val pythonBin = RuntimeManager.pythonBin(this)
                 val script = RuntimeManager.serverScript(this)
