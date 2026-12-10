@@ -8,16 +8,20 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +35,7 @@ class MainActivity : AppCompatActivity() {
 
     private val scope = CoroutineScope(Dispatchers.Main + Job())
 
+    private lateinit var tvAppVersion: TextView
     private lateinit var tvRuntimeStatus: TextView
     private lateinit var tvServerStatus: TextView
     private lateinit var tvServerPrereq: TextView
@@ -60,6 +65,7 @@ class MainActivity : AppCompatActivity() {
         try {
             setContentView(R.layout.activity_main)
 
+            tvAppVersion = findViewById(R.id.tvAppVersion)
             tvRuntimeStatus = findViewById(R.id.tvRuntimeStatus)
             tvServerStatus = findViewById(R.id.tvServerStatus)
             tvServerPrereq = findViewById(R.id.tvServerPrereq)
@@ -79,12 +85,14 @@ class MainActivity : AppCompatActivity() {
             btnDownloadMod = findViewById(R.id.btnDownloadMod)
             btnUpdateServer = findViewById(R.id.btnUpdateServer)
 
+            tvAppVersion.text = "v${getCurrentAppVersion()}"
             AdvisorServerService.ensureChannel(this)
             requestPermissionsIfNeeded()
             setupClicks()
             refreshLocalLabels()
             initRuntime()
             observeState()
+            checkAppUpdate(manual = false)
         } catch (t: Throwable) {
             val tv = TextView(this).apply {
                 text = "앱 시작 오류:\n${t.stackTraceToString()}"
@@ -364,6 +372,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupClicks() {
+        tvAppVersion.setOnClickListener {
+            checkAppUpdate(manual = true)
+        }
+
         tvCopyLog.setOnClickListener {
             val text = tvLog.text?.toString().orEmpty()
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -518,6 +530,91 @@ class MainActivity : AppCompatActivity() {
         btnDownloadModels.isEnabled = enabled
         btnDownloadMod.isEnabled = enabled
         btnUpdateServer.isEnabled = enabled
+    }
+
+    private fun getCurrentAppVersion(): String {
+        return runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
+        }.getOrDefault("0.0.0")
+    }
+
+    private fun checkAppUpdate(manual: Boolean) {
+        val currentVer = getCurrentAppVersion()
+        if (manual) {
+            Toast.makeText(this, "앱 업데이트 확인 중...", Toast.LENGTH_SHORT).show()
+        }
+        scope.launch {
+            val info = runCatching {
+                withContext(Dispatchers.IO) {
+                    RuntimeManager.checkAppUpdate(currentVer)
+                }
+            }.getOrNull()
+
+            if (info == null) {
+                if (manual) {
+                    Toast.makeText(this@MainActivity, "최신 버전입니다 (v$currentVer)", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+
+            tvAppVersion.text = "업데이트: ${info.versionTag}"
+            tvAppVersion.setTextColor(Color.parseColor("#F9E2AF"))
+
+            if (!isFinishing && !isDestroyed) {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("새 버전 업데이트 (${info.versionTag})")
+                    .setMessage("현재 버전: v$currentVer\n새 버전(${info.versionTag})이 있습니다. 지금 다운로드하여 설치할까요?")
+                    .setNegativeButton("나중에", null)
+                    .setPositiveButton("업데이트") { _, _ ->
+                        downloadAndInstallApk(info)
+                    }
+                    .show()
+            }
+        }
+    }
+
+    private fun downloadAndInstallApk(info: RuntimeManager.AppUpdateInfo) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "앱 설치 권한을 허용한 뒤 다시 시도해 주세요.", Toast.LENGTH_LONG).show()
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            )
+            return
+        }
+
+        tvAppVersion.text = "다운로드 중..."
+        AdvisorServerService.appendLog("앱 업데이트 다운로드 중 (${info.versionTag})...")
+        scope.launch {
+            try {
+                var lastPct = -10
+                val apkFile = withContext(Dispatchers.IO) {
+                    RuntimeManager.downloadApkUpdate(this@MainActivity, info.apkUrl, info.apkName) { pct ->
+                        if (pct - lastPct >= 20 || pct == 100) {
+                            lastPct = pct
+                            runOnUiThread { tvAppVersion.text = "받기 $pct%" }
+                        }
+                    }
+                }
+                tvAppVersion.text = "업데이트: ${info.versionTag}"
+                val uri = FileProvider.getUriForFile(
+                    this@MainActivity,
+                    "$packageName.fileprovider",
+                    apkFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(installIntent)
+            } catch (e: Exception) {
+                tvAppVersion.text = "v${getCurrentAppVersion()}"
+                AdvisorServerService.appendLog("앱 업데이트 실패: ${e.message}")
+                Toast.makeText(this@MainActivity, "업데이트 실패: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     override fun onDestroy() {

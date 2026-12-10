@@ -24,6 +24,18 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvAppVersion"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="#2A2A3A"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:text="v0.1.3-beta1"
+                android:textColor="#A6ADC8"
+                android:textSize="11sp" />
+
+            <TextView
                 android:id="@+id/tvRuntimeStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

@@ -20,6 +20,12 @@ object RuntimeManager {
     private const val RUNTIME_VERSION = "v4"
     private const val PREFS_NAME = "spire_advisor_versions"
 
+    data class AppUpdateInfo(
+        val versionTag: String,
+        val apkUrl: String,
+        val apkName: String
+    )
+
     data class UpdateStatus(
         val modelsLocal: String?,
         val modelsRemote: String?,
@@ -123,13 +129,33 @@ object RuntimeManager {
                     extractTarGz(raw, pyDir)
                 }
             } else {
-                onProgress("Python + PyTorch 런타임 릴리스 확인 중...")
+                onProgress("Python + PyTorch 런타임 다운로드 준비 중...")
                 val repo = "tasty-armystew/SpireAdvisorCompanion"
-                val tag = fetchLatestReleaseTag(repo)
-                val assets = fetchReleaseAssetUrls(repo, tag)
-                val rtUrl = assets.firstOrNull { (name, _) ->
-                    name.startsWith("py_runtime") && name.endsWith(".tgz")
-                }?.second ?: error("릴리스($tag)에서 런타임(py_runtime.tgz)을 찾지 못했습니다.")
+                val rtUrl = run {
+                    val dedicatedUrl = "https://github.com/$repo/releases/download/runtime-$RUNTIME_VERSION/py_runtime.tgz"
+                    val ok = runCatching {
+                        val c = (URL(dedicatedUrl).openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = true
+                            requestMethod = "HEAD"
+                            connectTimeout = 10000
+                            readTimeout = 10000
+                        }
+                        try {
+                            c.responseCode in 200..299
+                        } finally {
+                            c.disconnect()
+                        }
+                    }.getOrDefault(false)
+                    if (ok) {
+                        dedicatedUrl
+                    } else {
+                        val tag = fetchLatestReleaseTag(repo)
+                        val assets = fetchReleaseAssetUrls(repo, tag)
+                        assets.firstOrNull { (name, _) ->
+                            name.startsWith("py_runtime") && name.endsWith(".tgz")
+                        }?.second ?: error("릴리스($tag)에서 런타임(py_runtime.tgz)을 찾지 못했습니다.")
+                    }
+                }
 
                 val tmpTgz = File(context.cacheDir, "py_runtime.tgz")
                 var lastReportedPct = -10
@@ -460,6 +486,49 @@ object RuntimeManager {
         }
         tmpZip.delete()
         prefs(context).edit().putString("server_sha", latestSha ?: "installed").apply()
+    }
+
+    fun checkAppUpdate(currentVersion: String): AppUpdateInfo? {
+        val repo = "tasty-armystew/SpireAdvisorCompanion"
+        val latestTag = fetchLatestReleaseTag(repo)
+        if (!latestTag.startsWith("v") || !isNewerVersion(latestTag, currentVersion)) {
+            return null
+        }
+        val assets = fetchReleaseAssetUrls(repo, latestTag)
+        val apk = assets.firstOrNull { (name, _) -> name.endsWith(".apk") } ?: return null
+        return AppUpdateInfo(versionTag = latestTag, apkUrl = apk.second, apkName = apk.first)
+    }
+
+    fun downloadApkUpdate(
+        context: Context,
+        apkUrl: String,
+        apkName: String,
+        onProgress: (Int) -> Unit
+    ): File {
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        updatesDir.listFiles()?.forEach { it.delete() }
+        val dest = File(updatesDir, apkName)
+        downloadFile(apkUrl, dest, onProgress)
+        return dest
+    }
+
+    private fun isNewerVersion(remote: String, current: String): Boolean {
+        fun parse(v: String): Pair<List<Int>, Boolean> {
+            val clean = v.trim().removePrefix("v")
+            val isPre = clean.contains("-")
+            val nums = clean.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+            return nums to isPre
+        }
+        val (rNums, rPre) = parse(remote)
+        val (cNums, cPre) = parse(current)
+        val len = maxOf(rNums.size, cNums.size)
+        for (i in 0 until len) {
+            val r = rNums.getOrElse(i) { 0 }
+            val c = cNums.getOrElse(i) { 0 }
+            if (r != c) return r > c
+        }
+        // Same numeric version: stable (non-pre) is newer than pre-release
+        return !rPre && cPre
     }
 
     private fun fetchLatestReleaseTag(repo: String): String {

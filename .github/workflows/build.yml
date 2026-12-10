@@ -3,13 +3,37 @@ name: Build and Release APK
 on:
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
+    tags: [ 'v*', 'runtime-*' ]
   workflow_dispatch:
 
 jobs:
-  build:
+  build-runtime:
+    if: startsWith(github.ref, 'refs/tags/runtime-')
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build transparent Python + PyTorch runtime asset
+        env:
+          PY_RUNTIME_OUT: dist/py_runtime.tgz
+        run: python3 scripts/build_runtime.py
+
+      - name: Publish Runtime Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/py_runtime.tgz
+          make_latest: false
+          generate_release_notes: false
+
+  build:
+    if: "!startsWith(github.ref, 'refs/tags/runtime-')"
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -19,16 +43,6 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Build transparent Python + PyTorch runtime assets from upstream
-        env:
-          PY_RUNTIME_OUT: dist/py_runtime.tgz
-        run: python3 scripts/build_runtime.py
 
       - name: Prepare Release Keystore
         run: |
@@ -59,7 +73,7 @@ jobs:
 
       - name: Rename APK
         run: |
-          VERSION=${GITHUB_REF_NAME:-v0.1.0}
+          VERSION=${GITHUB_REF_NAME:-v0.1.2}
           cp app/build/outputs/apk/release/app-release.apk "SpireAdvisor-Companion-${VERSION}.apk"
 
       - name: Upload APK Artifact
@@ -72,8 +86,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            SpireAdvisor-Companion-*.apk
-            dist/py_runtime.tgz
+          files: SpireAdvisor-Companion-*.apk
           prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
+          make_latest: ${{ !(contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc')) }}
           generate_release_notes: true
