@@ -75,4 +75,5 @@ jobs:
           files: |
             SpireAdvisor-Companion-*.apk
             dist/py_runtime.tgz
+          prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
           generate_release_notes: true
