@@ -1,0 +1,18 @@
+# Gradle / Android
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.cxx/
+
+# Signing keys (NEVER commit keystores or passwords)
+*.jks
+*.keystore
+
+# Pre-built binary runtime bundles (built cleanly by CI from official upstream sources)
+app/src/main/assets/*.tgz
+app/src/main/assets/*.tar.gz
+.runtime_build/

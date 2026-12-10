@@ -1,0 +1,527 @@
+package com.spireadvisor.companion
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : AppCompatActivity() {
+
+    private val scope = CoroutineScope(Dispatchers.Main + Job())
+
+    private lateinit var tvRuntimeStatus: TextView
+    private lateinit var tvServerStatus: TextView
+    private lateinit var tvServerPrereq: TextView
+    private lateinit var tvModelsVersion: TextView
+    private lateinit var tvModelsInfo: TextView
+    private lateinit var tvModVersion: TextView
+    private lateinit var tvServerVersion: TextView
+    private lateinit var tvModInfo: TextView
+    private lateinit var tvLog: TextView
+    private lateinit var tvCopyLog: TextView
+    private lateinit var scrollLog: ScrollView
+    private lateinit var progressModels: ProgressBar
+
+    private lateinit var btnToggleServer: MaterialButton
+    private lateinit var btnLaunchGame: MaterialButton
+    private lateinit var btnDownloadModels: MaterialButton
+    private lateinit var btnDownloadMod: MaterialButton
+    private lateinit var btnUpdateServer: MaterialButton
+
+    private var canUpdateModels = false
+    private var canUpdateMod = false
+    private var canUpdateServer = false
+    private var pendingStartServerAfterPermission = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            setContentView(R.layout.activity_main)
+
+            tvRuntimeStatus = findViewById(R.id.tvRuntimeStatus)
+            tvServerStatus = findViewById(R.id.tvServerStatus)
+            tvServerPrereq = findViewById(R.id.tvServerPrereq)
+            tvModelsVersion = findViewById(R.id.tvModelsVersion)
+            tvModelsInfo = findViewById(R.id.tvModelsInfo)
+            tvModVersion = findViewById(R.id.tvModVersion)
+            tvServerVersion = findViewById(R.id.tvServerVersion)
+            tvModInfo = findViewById(R.id.tvModInfo)
+            tvLog = findViewById(R.id.tvLog)
+            tvCopyLog = findViewById(R.id.tvCopyLog)
+            scrollLog = findViewById(R.id.scrollLog)
+            progressModels = findViewById(R.id.progressModels)
+
+            btnToggleServer = findViewById(R.id.btnToggleServer)
+            btnLaunchGame = findViewById(R.id.btnLaunchGame)
+            btnDownloadModels = findViewById(R.id.btnDownloadModels)
+            btnDownloadMod = findViewById(R.id.btnDownloadMod)
+            btnUpdateServer = findViewById(R.id.btnUpdateServer)
+
+            AdvisorServerService.ensureChannel(this)
+            requestPermissionsIfNeeded()
+            setupClicks()
+            refreshLocalLabels()
+            initRuntime()
+            observeState()
+        } catch (t: Throwable) {
+            val tv = TextView(this).apply {
+                text = "앱 시작 오류:\n${t.stackTraceToString()}"
+                setTextColor(Color.RED)
+                setBackgroundColor(Color.BLACK)
+                setPadding(32, 64, 32, 32)
+            }
+            setContentView(tv)
+        }
+    }
+
+    private fun requestPermissionsIfNeeded() {
+        val perms = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        if (perms.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, perms.toTypedArray(), 100)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 100 && AdvisorServerService.isRunning.value) {
+            AdvisorServerService.refreshNotification(this)
+        }
+        if (requestCode == 101 && pendingStartServerAfterPermission) {
+            pendingStartServerAfterPermission = false
+            AdvisorServerService.start(this)
+        }
+    }
+
+    private fun initRuntime() {
+        updateServerButtonState(AdvisorServerService.isRunning.value)
+        scope.launch {
+            try {
+                tvRuntimeStatus.text = "런타임 준비 중..."
+                tvRuntimeStatus.setTextColor(Color.parseColor("#F9E2AF"))
+                withContext(Dispatchers.IO) {
+                    RuntimeManager.ensureExtracted(this@MainActivity) { msg ->
+                        AdvisorServerService.appendLog(msg)
+                        runOnUiThread {
+                            if (msg.contains("%")) {
+                                tvRuntimeStatus.text = msg.substringAfter("런타임 ").trim()
+                            }
+                        }
+                    }
+                }
+                tvRuntimeStatus.text = "런타임 준비됨"
+                tvRuntimeStatus.setTextColor(Color.parseColor("#A6E3A1"))
+                refreshLocalLabels()
+            } catch (t: Throwable) {
+                tvRuntimeStatus.text = "런타임 오류 (터치해 재시도)"
+                tvRuntimeStatus.setTextColor(Color.parseColor("#F38BA8"))
+                AdvisorServerService.appendLog("초기화 실패: ${t.javaClass.simpleName}: ${t.message}")
+                Toast.makeText(this@MainActivity, "런타임 준비 오류: ${t.message}", Toast.LENGTH_LONG).show()
+                refreshLocalLabels()
+            }
+        }
+    }
+
+    private fun refreshLocalLabels() {
+        val models = RuntimeManager.installedModels(this)
+        if (models.isEmpty()) {
+            tvModelsInfo.text = "설치된 모델: 없음"
+            tvModelsInfo.setTextColor(Color.parseColor("#F38BA8"))
+            canUpdateModels = true
+            applyButtonState(btnDownloadModels, "최신 AI 모델 다운로드", "#CBA6F7", "#11111B")
+        } else {
+            val names = models.joinToString(", ") { it.name.substringBefore("-") }
+            tvModelsInfo.text = "설치된 모델 (${models.size}개): $names"
+            tvModelsInfo.setTextColor(Color.parseColor("#A6E3A1"))
+            if (!canUpdateModels) {
+                applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
+            }
+        }
+        val mTag = RuntimeManager.getLocalModelsTag(this)
+        tvModelsVersion.text = if (mTag != null && models.isNotEmpty()) "설치됨 ($mTag)" else "미설치"
+        tvModelsVersion.setTextColor(Color.parseColor("#A6ADC8"))
+
+        val modTag = RuntimeManager.getLocalModTag(this)
+        tvModVersion.text = "모드(.zip): ${modTag ?: "미설치"}"
+        tvModVersion.setTextColor(Color.parseColor("#A6ADC8"))
+        if (modTag == null) {
+            canUpdateMod = true
+            applyButtonState(btnDownloadMod, "최신 모드 받기", "#FAB387", "#11111B")
+        } else if (!canUpdateMod) {
+            applyButtonState(btnDownloadMod, "모드 업데이트 확인", "#45475A", "#CDD6F4")
+        }
+
+        val srvSha = RuntimeManager.getLocalServerSha(this)
+        val serverInstalled = srvSha != null && RuntimeManager.serverScript(this).exists()
+        if (!serverInstalled) {
+            tvServerVersion.text = "서버 리소스: 미설치"
+            tvServerVersion.setTextColor(Color.parseColor("#A6ADC8"))
+            canUpdateServer = true
+            applyButtonState(btnUpdateServer, "최신 서버 코드 받기", "#94E2D5", "#11111B")
+        } else {
+            tvServerVersion.text = "서버 리소스: 설치됨 ($srvSha)"
+            tvServerVersion.setTextColor(Color.parseColor("#A6ADC8"))
+            if (!canUpdateServer) {
+                applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
+            }
+        }
+        updateServerButtonState(AdvisorServerService.isRunning.value)
+    }
+
+    private fun updateServerButtonState(running: Boolean) {
+        if (running) {
+            btnToggleServer.text = "AI 서버 끄기"
+            btnToggleServer.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F38BA8"))
+            btnToggleServer.setTextColor(Color.parseColor("#11111B"))
+            tvServerPrereq.text = "AI 추론 서버가 실행 중입니다."
+            tvServerPrereq.setTextColor(Color.parseColor("#A6E3A1"))
+            return
+        }
+        val missing = RuntimeManager.missingPrerequisites(this)
+        btnToggleServer.text = "AI 서버 켜기"
+        if (missing.isEmpty()) {
+            btnToggleServer.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#89B4FA"))
+            btnToggleServer.setTextColor(Color.parseColor("#11111B"))
+            tvServerPrereq.text = "모든 준비 완료! AI 서버를 켤 수 있습니다."
+            tvServerPrereq.setTextColor(Color.parseColor("#A6E3A1"))
+        } else {
+            btnToggleServer.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#45475A"))
+            btnToggleServer.setTextColor(Color.parseColor("#7F849C"))
+            tvServerPrereq.text = "비활성화 사유 — 미준비: ${missing.joinToString(", ")}"
+            tvServerPrereq.setTextColor(Color.parseColor("#F9E2AF"))
+        }
+    }
+
+    private fun applyButtonState(btn: MaterialButton, text: String, bgHex: String, fgHex: String) {
+        btn.text = text
+        btn.backgroundTintList = ColorStateList.valueOf(Color.parseColor(bgHex))
+        btn.setTextColor(Color.parseColor(fgHex))
+    }
+
+    private fun checkUpdateFor(target: String) {
+        setActionsEnabled(false)
+        when (target) {
+            "models" -> btnDownloadModels.text = "확인 중..."
+            "mod" -> btnDownloadMod.text = "확인 중..."
+            "server" -> btnUpdateServer.text = "확인 중..."
+        }
+
+        scope.launch {
+            try {
+                val status = withContext(Dispatchers.IO) {
+                    RuntimeManager.checkUpdates(this@MainActivity)
+                }
+
+                when (target) {
+                    "models" -> {
+                        when {
+                            status.modelsRemote == null -> {
+                                tvModelsVersion.text = "조회 실패"
+                                Toast.makeText(this@MainActivity, "모델 버전 조회 실패", Toast.LENGTH_SHORT).show()
+                                applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
+                            }
+                            status.modelsLocal == null || status.modelsUpdateAvailable -> {
+                                canUpdateModels = true
+                                val actionLabel = if (status.modelsLocal == null) {
+                                    "모델 다운로드 (${status.modelsRemote})"
+                                } else {
+                                    "모델 업데이트 (${status.modelsRemote})"
+                                }
+                                tvModelsVersion.text = if (status.modelsLocal == null) {
+                                    "미설치 → ${status.modelsRemote}"
+                                } else {
+                                    "업데이트 가능 (${status.modelsLocal} → ${status.modelsRemote})"
+                                }
+                                tvModelsVersion.setTextColor(Color.parseColor("#F9E2AF"))
+                                applyButtonState(btnDownloadModels, actionLabel, "#CBA6F7", "#11111B")
+                            }
+                            else -> {
+                                canUpdateModels = false
+                                tvModelsVersion.text = "최신 (${status.modelsLocal})"
+                                tvModelsVersion.setTextColor(Color.parseColor("#A6E3A1"))
+                                applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
+                                Toast.makeText(this@MainActivity, "AI 모델이 이미 최신입니다 (${status.modelsLocal})", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    "mod" -> {
+                        when {
+                            status.modRemote == null -> {
+                                tvModVersion.text = "모드(.zip): 조회 실패"
+                                Toast.makeText(this@MainActivity, "모드 버전 조회 실패", Toast.LENGTH_SHORT).show()
+                                applyButtonState(btnDownloadMod, "모드 업데이트 확인", "#45475A", "#CDD6F4")
+                            }
+                            status.modLocal == null || status.modUpdateAvailable -> {
+                                canUpdateMod = true
+                                val actionLabel = if (status.modLocal == null) {
+                                    "모드 받기 (${status.modRemote})"
+                                } else {
+                                    "모드 업데이트 (${status.modRemote})"
+                                }
+                                tvModVersion.text = if (status.modLocal == null) {
+                                    "모드(.zip): 미설치 → ${status.modRemote}"
+                                } else {
+                                    "모드(.zip): 업데이트 가능 (${status.modLocal} → ${status.modRemote})"
+                                }
+                                tvModVersion.setTextColor(Color.parseColor("#F9E2AF"))
+                                applyButtonState(btnDownloadMod, actionLabel, "#FAB387", "#11111B")
+                            }
+                            else -> {
+                                canUpdateMod = false
+                                tvModVersion.text = "모드(.zip): 최신 (${status.modLocal})"
+                                tvModVersion.setTextColor(Color.parseColor("#A6E3A1"))
+                                applyButtonState(btnDownloadMod, "모드 업데이트 확인", "#45475A", "#CDD6F4")
+                                Toast.makeText(this@MainActivity, "모드가 이미 최신입니다 (${status.modLocal})", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    "server" -> {
+                        when {
+                            status.serverRemote == null -> {
+                                tvServerVersion.text = "서버 리소스: 조회 실패 (${status.serverLocal})"
+                                Toast.makeText(this@MainActivity, "서버 버전 조회 실패", Toast.LENGTH_SHORT).show()
+                                applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
+                            }
+                            status.serverUpdateAvailable -> {
+                                canUpdateServer = true
+                                tvServerVersion.text = "서버 리소스: 업데이트 가능 (${status.serverLocal} → ${status.serverRemote})"
+                                tvServerVersion.setTextColor(Color.parseColor("#F9E2AF"))
+                                applyButtonState(btnUpdateServer, "서버 코드 업데이트", "#94E2D5", "#11111B")
+                            }
+                            else -> {
+                                canUpdateServer = false
+                                tvServerVersion.text = "서버 리소스: 최신 (${status.serverLocal})"
+                                tvServerVersion.setTextColor(Color.parseColor("#A6E3A1"))
+                                applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
+                                Toast.makeText(this@MainActivity, "서버 리소스가 이미 최신입니다 (${status.serverLocal})", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                AdvisorServerService.appendLog("업데이트 확인 오류: ${e.message}")
+                Toast.makeText(this@MainActivity, "확인 실패: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                setActionsEnabled(true)
+            }
+        }
+    }
+
+    private fun observeState() {
+        scope.launch {
+            AdvisorServerService.isRunning.collectLatest { running ->
+                if (running) {
+                    tvServerStatus.text = "● 실행 중"
+                    tvServerStatus.setTextColor(Color.parseColor("#A6E3A1"))
+                } else {
+                    tvServerStatus.text = "● 정지됨"
+                    tvServerStatus.setTextColor(Color.parseColor("#F38BA8"))
+                }
+                updateServerButtonState(running)
+            }
+        }
+        scope.launch {
+            AdvisorServerService.logLines.collectLatest { lines ->
+                tvLog.text = lines.joinToString("\n")
+                scrollLog.post { scrollLog.fullScroll(View.FOCUS_DOWN) }
+            }
+        }
+    }
+
+    private fun setupClicks() {
+        tvCopyLog.setOnClickListener {
+            val text = tvLog.text?.toString().orEmpty()
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("SpireAdvisorLog", text))
+            Toast.makeText(this, "서버 로그를 클립보드에 복사했습니다.", Toast.LENGTH_SHORT).show()
+        }
+
+        tvRuntimeStatus.setOnClickListener {
+            if (!RuntimeManager.isRuntimeReady(this)) {
+                initRuntime()
+            }
+        }
+
+        btnToggleServer.setOnClickListener {
+            if (AdvisorServerService.isRunning.value) {
+                AdvisorServerService.stop(this)
+            } else {
+                val missing = RuntimeManager.missingPrerequisites(this)
+                if (missing.isNotEmpty()) {
+                    Toast.makeText(
+                        this,
+                        "먼저 준비가 필요합니다: ${missing.joinToString(", ")}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    if (!RuntimeManager.isRuntimeReady(this)) {
+                        initRuntime()
+                    }
+                    return@setOnClickListener
+                }
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    pendingStartServerAfterPermission = true
+                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+                    return@setOnClickListener
+                }
+                AdvisorServerService.start(this)
+            }
+        }
+
+        btnLaunchGame.setOnClickListener {
+            if (!AdvisorServerService.isRunning.value && RuntimeManager.missingPrerequisites(this).isEmpty()) {
+                AdvisorServerService.start(this)
+            }
+            val candidates = listOf("com.megacrit.sts2re", "com.droiddeck.launcher")
+            var launched = false
+            for (pkg in candidates) {
+                val intent = packageManager.getLaunchIntentForPackage(pkg)
+                if (intent != null) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    launched = true
+                    break
+                }
+            }
+            if (!launched) {
+                Toast.makeText(this, "Sts2MobileLauncher 또는 DroidDeck을 찾을 수 없습니다.", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        btnDownloadModels.setOnClickListener {
+            if (!canUpdateModels) {
+                checkUpdateFor("models")
+                return@setOnClickListener
+            }
+            setActionsEnabled(false)
+            progressModels.visibility = View.VISIBLE
+            progressModels.progress = 0
+            scope.launch {
+                try {
+                    val count = withContext(Dispatchers.IO) {
+                        RuntimeManager.downloadLatestModels(this@MainActivity) { pct, msg ->
+                            runOnUiThread {
+                                progressModels.progress = pct
+                                tvModelsInfo.text = msg
+                            }
+                        }
+                    }
+                    canUpdateModels = false
+                    applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
+                    AdvisorServerService.appendLog("최신 AI 모델 ${count}개 설치 완료!")
+                    Toast.makeText(this@MainActivity, "모델 ${count}개 다운로드 완료!", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    AdvisorServerService.appendLog("모델 다운로드 오류: ${e.message}")
+                    Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    progressModels.visibility = View.GONE
+                    setActionsEnabled(true)
+                    refreshLocalLabels()
+                }
+            }
+        }
+
+        btnDownloadMod.setOnClickListener {
+            if (!canUpdateMod) {
+                checkUpdateFor("mod")
+                return@setOnClickListener
+            }
+            setActionsEnabled(false)
+            scope.launch {
+                try {
+                    val fileName = withContext(Dispatchers.IO) {
+                        RuntimeManager.downloadLatestModToDownloads(this@MainActivity) { _, msg ->
+                            runOnUiThread { tvModInfo.text = msg }
+                        }
+                    }
+                    canUpdateMod = false
+                    applyButtonState(btnDownloadMod, "모드 업데이트 확인", "#45475A", "#CDD6F4")
+                    tvModInfo.text = "Download 폴더에 저장됨: $fileName (STS2 런처에서 추가)"
+                    AdvisorServerService.appendLog("모드 다운로드 완료: Download/$fileName")
+                    Toast.makeText(this@MainActivity, "Download/$fileName 저장 완료!", Toast.LENGTH_LONG).show()
+                    refreshLocalLabels()
+                } catch (e: Exception) {
+                    AdvisorServerService.appendLog("모드 다운로드 오류: ${e.message}")
+                    Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    setActionsEnabled(true)
+                }
+            }
+        }
+
+        btnUpdateServer.setOnClickListener {
+            if (!canUpdateServer) {
+                checkUpdateFor("server")
+                return@setOnClickListener
+            }
+            setActionsEnabled(false)
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        RuntimeManager.updateServerCode(this@MainActivity) { _, msg ->
+                            runOnUiThread { tvModInfo.text = msg }
+                        }
+                    }
+                    canUpdateServer = false
+                    applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
+                    tvModInfo.text = "서버 리소스 최신화 완료!"
+                    AdvisorServerService.appendLog("SpireAdvisor 서버 리소스 최신화 완료!")
+                    Toast.makeText(this@MainActivity, "서버 리소스 업데이트 완료!", Toast.LENGTH_SHORT).show()
+                    refreshLocalLabels()
+                } catch (e: Exception) {
+                    AdvisorServerService.appendLog("서버 업데이트 오류: ${e.message}")
+                    Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    setActionsEnabled(true)
+                }
+            }
+        }
+    }
+
+    private fun setActionsEnabled(enabled: Boolean) {
+        btnDownloadModels.isEnabled = enabled
+        btnDownloadMod.isEnabled = enabled
+        btnUpdateServer.isEnabled = enabled
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        scope.cancel()
+    }
+}
