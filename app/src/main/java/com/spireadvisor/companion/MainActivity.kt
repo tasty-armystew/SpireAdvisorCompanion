@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
 
     private val scope = CoroutineScope(Dispatchers.Main + Job())
 
+    private lateinit var tvCurrentVer: TextView
     private lateinit var tvAppVersion: TextView
     private lateinit var tvRuntimeStatus: TextView
     private lateinit var tvServerStatus: TextView
@@ -59,12 +60,14 @@ class MainActivity : AppCompatActivity() {
     private var canUpdateMod = false
     private var canUpdateServer = false
     private var pendingStartServerAfterPermission = false
+    private var cachedAppUpdate: RuntimeManager.AppUpdateInfo? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
             setContentView(R.layout.activity_main)
 
+            tvCurrentVer = findViewById(R.id.tvCurrentVer)
             tvAppVersion = findViewById(R.id.tvAppVersion)
             tvRuntimeStatus = findViewById(R.id.tvRuntimeStatus)
             tvServerStatus = findViewById(R.id.tvServerStatus)
@@ -85,7 +88,8 @@ class MainActivity : AppCompatActivity() {
             btnDownloadMod = findViewById(R.id.btnDownloadMod)
             btnUpdateServer = findViewById(R.id.btnUpdateServer)
 
-            tvAppVersion.text = "v${getCurrentAppVersion()}"
+            tvCurrentVer.text = "v${getCurrentAppVersion()}"
+            tvAppVersion.text = "앱 업데이트 확인"
             AdvisorServerService.ensureChannel(this)
             requestPermissionsIfNeeded()
             setupClicks()
@@ -373,7 +377,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupClicks() {
         tvAppVersion.setOnClickListener {
-            checkAppUpdate(manual = true)
+            val cached = cachedAppUpdate
+            if (cached != null) {
+                showUpdatePrompt(cached)
+            } else {
+                checkAppUpdate(manual = true)
+            }
         }
 
         tvCopyLog.setOnClickListener {
@@ -541,6 +550,7 @@ class MainActivity : AppCompatActivity() {
     private fun checkAppUpdate(manual: Boolean) {
         val currentVer = getCurrentAppVersion()
         if (manual) {
+            tvAppVersion.text = "확인 중..."
             Toast.makeText(this, "앱 업데이트 확인 중...", Toast.LENGTH_SHORT).show()
         }
         scope.launch {
@@ -551,25 +561,35 @@ class MainActivity : AppCompatActivity() {
             }.getOrNull()
 
             if (info == null) {
+                cachedAppUpdate = null
+                tvAppVersion.text = "앱 업데이트 확인"
+                tvAppVersion.setBackgroundColor(Color.parseColor("#313244"))
+                tvAppVersion.setTextColor(Color.parseColor("#89B4FA"))
                 if (manual) {
                     Toast.makeText(this@MainActivity, "최신 버전입니다 (v$currentVer)", Toast.LENGTH_SHORT).show()
                 }
                 return@launch
             }
 
+            cachedAppUpdate = info
             tvAppVersion.text = "업데이트: ${info.versionTag}"
-            tvAppVersion.setTextColor(Color.parseColor("#F9E2AF"))
+            tvAppVersion.setBackgroundColor(Color.parseColor("#F9E2AF"))
+            tvAppVersion.setTextColor(Color.parseColor("#11111B"))
+            showUpdatePrompt(info)
+        }
+    }
 
-            if (!isFinishing && !isDestroyed) {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("새 버전 업데이트 (${info.versionTag})")
-                    .setMessage("현재 버전: v$currentVer\n새 버전(${info.versionTag})이 있습니다. 지금 다운로드하여 설치할까요?")
-                    .setNegativeButton("나중에", null)
-                    .setPositiveButton("업데이트") { _, _ ->
-                        downloadAndInstallApk(info)
-                    }
-                    .show()
-            }
+    private fun showUpdatePrompt(info: RuntimeManager.AppUpdateInfo) {
+        val currentVer = getCurrentAppVersion()
+        if (!isFinishing && !isDestroyed) {
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("새 버전 업데이트 (${info.versionTag})")
+                .setMessage("현재 버전: v$currentVer\n새 버전(${info.versionTag})이 있습니다. 지금 다운로드하여 설치할까요?")
+                .setNegativeButton("나중에", null)
+                .setPositiveButton("업데이트") { _, _ ->
+                    downloadAndInstallApk(info)
+                }
+                .show()
         }
     }
 
@@ -610,7 +630,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 startActivity(installIntent)
             } catch (e: Exception) {
-                tvAppVersion.text = "v${getCurrentAppVersion()}"
+                tvCurrentVer.text = "v${getCurrentAppVersion()}"
+            tvAppVersion.text = "앱 업데이트 확인"
                 AdvisorServerService.appendLog("앱 업데이트 실패: ${e.message}")
                 Toast.makeText(this@MainActivity, "업데이트 실패: ${e.message}", Toast.LENGTH_LONG).show()
             }
