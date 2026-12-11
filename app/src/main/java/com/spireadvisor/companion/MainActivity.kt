@@ -17,6 +17,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -97,6 +98,7 @@ class MainActivity : AppCompatActivity() {
             AdvisorServerService.ensureChannel(this)
             requestPermissionsIfNeeded()
             setupClicks()
+            setupBackExitHandler()
             refreshLocalLabels()
             initRuntime()
             observeState()
@@ -672,6 +674,30 @@ class MainActivity : AppCompatActivity() {
         return runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
         }.getOrDefault("0.0.0")
+    }
+
+    private fun setupBackExitHandler() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isFinishing || isDestroyed) return
+                val msg = if (AdvisorServerService.isRunning.value) {
+                    "실행 중인 AI 서버를 끄고 앱을 종료할까요?"
+                } else {
+                    "SpireAdvisor 도우미를 종료할까요?"
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("앱 종료")
+                    .setMessage(msg)
+                    .setNegativeButton("취소", null)
+                    .setPositiveButton("종료") { _, _ ->
+                        if (AdvisorServerService.isRunning.value) {
+                            AdvisorServerService.stop(this@MainActivity)
+                        }
+                        finishAndRemoveTask()
+                    }
+                    .show()
+            }
+        })
     }
 
     override fun onResume() {
