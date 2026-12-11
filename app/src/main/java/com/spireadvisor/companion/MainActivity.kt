@@ -35,7 +35,6 @@ class MainActivity : AppCompatActivity() {
 
     private val scope = CoroutineScope(Dispatchers.Main + Job())
 
-    private lateinit var tvCurrentVer: TextView
     private lateinit var tvAppVersion: TextView
     private lateinit var tvRuntimeStatus: TextView
     private lateinit var tvServerStatus: TextView
@@ -71,7 +70,6 @@ class MainActivity : AppCompatActivity() {
         try {
             setContentView(R.layout.activity_main)
 
-            tvCurrentVer = findViewById(R.id.tvCurrentVer)
             tvAppVersion = findViewById(R.id.tvAppVersion)
             tvRuntimeStatus = findViewById(R.id.tvRuntimeStatus)
             tvServerStatus = findViewById(R.id.tvServerStatus)
@@ -95,7 +93,6 @@ class MainActivity : AppCompatActivity() {
             btnDownloadMod = findViewById(R.id.btnDownloadMod)
             btnUpdateServer = findViewById(R.id.btnUpdateServer)
 
-            tvCurrentVer.text = "v${getCurrentAppVersion()}"
             tvAppVersion.text = "앱 업데이트 확인"
             AdvisorServerService.ensureChannel(this)
             requestPermissionsIfNeeded()
@@ -683,7 +680,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             cachedAppUpdate = info
-            tvAppVersion.text = "앱 업데이트 있음 (${info.versionTag})"
+            tvAppVersion.text = "앱 업데이트 있음"
             tvAppVersion.setBackgroundColor(Color.parseColor("#F9E2AF"))
             tvAppVersion.setTextColor(Color.parseColor("#11111B"))
             if (manual) {
@@ -705,7 +702,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val cached = cachedAppUpdate
                 if (cached != null) {
-                    tvAppVersion.text = "앱 업데이트 있음 (${cached.versionTag})"
+                    tvAppVersion.text = "앱 업데이트 있음"
                     tvAppVersion.setBackgroundColor(Color.parseColor("#F9E2AF"))
                     tvAppVersion.setTextColor(Color.parseColor("#11111B"))
                 } else {
@@ -810,8 +807,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 startActivity(installIntent)
             } catch (e: Exception) {
-                tvCurrentVer.text = "v${getCurrentAppVersion()}"
-            tvAppVersion.text = "앱 업데이트 확인"
+                tvAppVersion.text = "앱 업데이트 확인"
                 AdvisorServerService.appendLog("앱 업데이트 실패: ${e.message}")
                 Toast.makeText(this@MainActivity, "업데이트 실패: ${e.message}", Toast.LENGTH_LONG).show()
             }
