@@ -89,4 +89,5 @@ jobs:
           files: SpireAdvisor-Companion-*.apk
           prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
           make_latest: ${{ !(contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc')) }}
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: false
