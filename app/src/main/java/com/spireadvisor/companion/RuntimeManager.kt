@@ -351,74 +351,136 @@ object RuntimeManager {
         val tag = targetTag ?: fetchLatestReleaseTag("YuuLuo/spirenet")
         val assetList = fetchReleaseAssetUrls("YuuLuo/spirenet", tag)
 
-        var zipUrl: String? = null
-        var zipName = "models.zip"
-        val ptUrls = mutableListOf<Pair<String, String>>()
-
-        for ((name, url) in assetList) {
-            if (name.endsWith(".zip") && name.contains("six-roles", ignoreCase = true)) {
-                zipUrl = url
-                zipName = name
-            } else if (name.endsWith(".pt")) {
-                ptUrls.add(name to url)
-            }
-        }
-        if (zipUrl == null) {
-            val fallbackZip = assetList.firstOrNull { it.first.endsWith(".zip") }
-            if (fallbackZip != null) {
-                zipUrl = fallbackZip.second
-                zipName = fallbackZip.first
-            }
-        }
+        val zipAssets = assetList.filter { it.first.endsWith(".zip", ignoreCase = true) }
+        val ptUrls = assetList.filter { it.first.endsWith(".pt", ignoreCase = true) }
+        val selectedZip = selectBestModelZip(zipAssets)
 
         val models = modelsDir(context).apply { mkdirs() }
-        val canonicalModels = models.canonicalPath + File.separator
-        // Clear old .pt models before placing new ones
-        models.listFiles { f -> f.name.endsWith(".pt") }?.forEach { it.delete() }
+        val staging = File(context.cacheDir, "models_staging").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val canonicalStaging = staging.canonicalPath + File.separator
 
         var count = 0
-        if (zipUrl != null) {
-            val tmpZip = File(context.cacheDir, zipName)
-            downloadFile(zipUrl, tmpZip) { pct ->
-                onProgress(pct, "모델 묶음($tag) 다운로드 중... $pct%")
-            }
-            onProgress(100, "모델 압축 해제 중...")
-            ZipInputStream(BufferedInputStream(tmpZip.inputStream())).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory && entry.name.endsWith(".pt")) {
-                        val fileName = File(entry.name).name
-                        val outFile = File(models, fileName)
-                        require(outFile.canonicalPath.startsWith(canonicalModels)) {
-                            "잘못된 모델 경로: $fileName"
-                        }
-                        FileOutputStream(outFile).use { fos ->
-                            zis.copyTo(fos)
-                        }
-                        count++
+        try {
+            if (selectedZip != null) {
+                val (zipName, zipUrl) = selectedZip
+                val tmpZip = File(context.cacheDir, zipName)
+                try {
+                    downloadFile(zipUrl, tmpZip) { pct ->
+                        onProgress(pct, "모델 묶음($tag) 다운로드 중... $pct%")
                     }
-                    entry = zis.nextEntry
+                    onProgress(100, "모델 압축 해제 중...")
+                    ZipInputStream(BufferedInputStream(tmpZip.inputStream())).use { zis ->
+                        var entry = zis.nextEntry
+                        while (entry != null) {
+                            if (!entry.isDirectory && entry.name.endsWith(".pt", ignoreCase = true)) {
+                                val fileName = File(entry.name).name
+                                val outFile = File(staging, fileName)
+                                require(outFile.canonicalPath.startsWith(canonicalStaging)) {
+                                    "잘못된 모델 경로: $fileName"
+                                }
+                                FileOutputStream(outFile).use { fos ->
+                                    zis.copyTo(fos)
+                                }
+                                count++
+                            }
+                            entry = zis.nextEntry
+                        }
+                    }
+                } finally {
+                    tmpZip.delete()
                 }
             }
-            tmpZip.delete()
-        } else if (ptUrls.isNotEmpty()) {
-            ptUrls.forEachIndexed { idx, (name, url) ->
-                val target = File(models, name)
-                require(target.canonicalPath.startsWith(canonicalModels)) {
-                    "잘못된 모델 파일명: $name"
+
+            // Fallback to individual .pt assets if no zip was available or zip contained no .pt files
+            if (count == 0 && ptUrls.isNotEmpty()) {
+                staging.deleteRecursively()
+                staging.mkdirs()
+                ptUrls.forEachIndexed { idx, (name, url) ->
+                    val safeName = File(name).name
+                    val target = File(staging, safeName)
+                    require(target.canonicalPath.startsWith(canonicalStaging)) {
+                        "잘못된 모델 파일명: $name"
+                    }
+                    downloadFile(url, target) { pct ->
+                        val overall = ((idx * 100 + pct) / ptUrls.size)
+                        onProgress(overall, "$safeName 다운로드 중... ($pct%)")
+                    }
+                    count++
                 }
-                downloadFile(url, target) { pct ->
-                    val overall = ((idx * 100 + pct) / ptUrls.size)
-                    onProgress(overall, "$name 다운로드 중... ($pct%)")
-                }
-                count++
             }
-        } else {
-            error("릴리스($tag)에서 모델 파일을 찾지 못했습니다.")
+
+            if (count == 0) {
+                error("릴리스($tag)에서 모델 파일(.pt)을 찾지 못했습니다.")
+            }
+
+            // Replace old .pt models only after new ones are verified in staging
+            models.listFiles { f -> f.name.endsWith(".pt", ignoreCase = true) }?.forEach { it.delete() }
+            staging.listFiles { f -> f.isFile && f.name.endsWith(".pt", ignoreCase = true) }?.forEach { staged ->
+                val dest = File(models, staged.name)
+                if (!staged.renameTo(dest)) {
+                    staged.copyTo(dest, overwrite = true)
+                    staged.delete()
+                }
+            }
+        } finally {
+            staging.deleteRecursively()
         }
         prefs(context).edit().putString("models_tag", tag).apply()
         return count
     }
+
+    private fun selectBestModelZip(zipAssets: List<Pair<String, String>>): Pair<String, String>? {
+        if (zipAssets.isEmpty()) return null
+        if (zipAssets.size == 1) return zipAssets.first()
+
+        val rolePackRegex = Regex("""(?i)(?:^|[-_])(?:all|full|six|seven|eight|nine|ten|\d+)-?roles?(?:$|[-_.])""")
+        val bundleRegex = Regex("""(?i)(?:^|[-_])(?:models?|bundle|pack|aggregate)(?:$|[-_.])""")
+        val excludeRegex = Regex("""(?i)(?:^|[-_])(?:src|source|vocab|sample|test|debug|doc|docs)(?:$|[-_.])""")
+
+        return zipAssets.map { pair ->
+            val (name, url) = pair
+            var score = 0
+            if (rolePackRegex.containsMatchIn(name)) score += 100
+            if (bundleRegex.containsMatchIn(name)) score += 50
+            if (excludeRegex.containsMatchIn(name)) score -= 100
+            val size = if (score >= 0) fetchContentLength(url) else -1L
+            Triple(pair, score, size)
+        }.sortedWith(
+            compareByDescending<Triple<Pair<String, String>, Int, Long>> { it.second }
+                .thenByDescending { it.third }
+        ).first().first
+    }
+
+    private fun fetchContentLength(urlStr: String): Long = runCatching {
+        var currentUrl = urlStr
+        var redirects = 0
+        while (true) {
+            if (!currentUrl.startsWith("https://")) return@runCatching -1L
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                requestMethod = "HEAD"
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("User-Agent", "SpireAdvisorCompanion/1.0")
+            }
+            val code = conn.responseCode
+            if (code in 300..399 && redirects < 5) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) return@runCatching -1L
+                currentUrl = URL(URL(currentUrl), loc).toString()
+                redirects++
+                continue
+            }
+            val len = if (code in 200..299) conn.contentLengthLong else -1L
+            conn.disconnect()
+            return@runCatching len
+        }
+        -1L
+    }.getOrDefault(-1L)
 
     fun downloadLatestModToDownloads(
         context: Context,
