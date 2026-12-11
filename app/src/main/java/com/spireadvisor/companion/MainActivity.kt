@@ -64,6 +64,7 @@ class MainActivity : AppCompatActivity() {
     private var canUpdateServer = false
     private var pendingStartServerAfterPermission = false
     private var cachedAppUpdate: RuntimeManager.AppUpdateInfo? = null
+    private var lastAppUpdateCheckMs = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -195,7 +196,7 @@ class MainActivity : AppCompatActivity() {
         tvModelsVersion.setTextColor(Color.parseColor("#A6ADC8"))
 
         val modTag = RuntimeManager.getLocalModTag(this)
-        tvModVersion.text = "모드(.zip): ${modTag ?: "미설치"}"
+        tvModVersion.text = if (modTag != null) "모드(.zip): 설치됨 ($modTag)" else "모드(.zip): 미설치"
         tvModVersion.setTextColor(Color.parseColor("#A6ADC8"))
         if (modTag == null) {
             canUpdateMod = true
@@ -648,7 +649,16 @@ class MainActivity : AppCompatActivity() {
         }.getOrDefault("0.0.0")
     }
 
+    override fun onResume() {
+        super.onResume()
+        val now = System.currentTimeMillis()
+        if (now - lastAppUpdateCheckMs > 10 * 60 * 1000L) {
+            checkAppUpdate(manual = false)
+        }
+    }
+
     private fun checkAppUpdate(manual: Boolean) {
+        lastAppUpdateCheckMs = System.currentTimeMillis()
         val currentVer = getCurrentAppVersion()
         if (manual) {
             tvAppVersion.text = "확인 중..."
@@ -673,10 +683,12 @@ class MainActivity : AppCompatActivity() {
             }
 
             cachedAppUpdate = info
-            tvAppVersion.text = "업데이트: ${info.versionTag}"
+            tvAppVersion.text = "앱 업데이트 있음 (${info.versionTag})"
             tvAppVersion.setBackgroundColor(Color.parseColor("#F9E2AF"))
             tvAppVersion.setTextColor(Color.parseColor("#11111B"))
-            showUpdatePrompt(info)
+            if (manual) {
+                showUpdatePrompt(info)
+            }
         }
     }
 
@@ -693,9 +705,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 val cached = cachedAppUpdate
                 if (cached != null) {
-                    tvAppVersion.text = "업데이트: ${cached.versionTag}"
+                    tvAppVersion.text = "앱 업데이트 있음 (${cached.versionTag})"
+                    tvAppVersion.setBackgroundColor(Color.parseColor("#F9E2AF"))
+                    tvAppVersion.setTextColor(Color.parseColor("#11111B"))
                 } else {
                     tvAppVersion.text = "앱 업데이트 확인"
+                    tvAppVersion.setBackgroundColor(Color.parseColor("#313244"))
+                    tvAppVersion.setTextColor(Color.parseColor("#89B4FA"))
                 }
                 if (upgradable.isEmpty()) {
                     Toast.makeText(this@MainActivity, "현재 최신 버전입니다 (v$currentVer)", Toast.LENGTH_SHORT).show()
