@@ -668,9 +668,13 @@ class MainActivity : AppCompatActivity() {
         btnDownloadModels.isEnabled = enabled
         btnDownloadMod.isEnabled = enabled
         btnUpdateServer.isEnabled = enabled
+        val chipAlpha = if (enabled) 1.0f else 0.45f
         tvModelsHistory.isEnabled = enabled
         tvModHistory.isEnabled = enabled
         tvServerHistory.isEnabled = enabled
+        tvModelsHistory.alpha = chipAlpha
+        tvModHistory.alpha = chipAlpha
+        tvServerHistory.alpha = chipAlpha
     }
 
     private fun getCurrentAppVersion(): String {
@@ -730,7 +734,7 @@ class MainActivity : AppCompatActivity() {
             if (info == null) {
                 cachedAppUpdate = null
                 tvAppVersion.text = "앱 업데이트 확인"
-                tvAppVersion.setBackgroundColor(Color.parseColor("#313244"))
+                tvAppVersion.setBackgroundResource(R.drawable.bg_chip_button)
                 tvAppVersion.setTextColor(Color.parseColor("#89B4FA"))
                 if (manual) {
                     Toast.makeText(this@MainActivity, "최신 버전입니다 (v$currentVer)", Toast.LENGTH_SHORT).show()
@@ -740,7 +744,7 @@ class MainActivity : AppCompatActivity() {
 
             cachedAppUpdate = info
             tvAppVersion.text = "앱 업데이트 있음"
-            tvAppVersion.setBackgroundColor(Color.parseColor("#F9E2AF"))
+            tvAppVersion.setBackgroundResource(R.drawable.bg_chip_button_highlight)
             tvAppVersion.setTextColor(Color.parseColor("#11111B"))
             if (manual) {
                 showUpdatePrompt(info)
@@ -760,7 +764,7 @@ class MainActivity : AppCompatActivity() {
                     RuntimeManager.isNewerVersion(tag, currentVer)
                 }
                 tvAppVersion.text = "앱 업데이트 확인"
-                tvAppVersion.setBackgroundColor(Color.parseColor("#313244"))
+                tvAppVersion.setBackgroundResource(R.drawable.bg_chip_button)
                 tvAppVersion.setTextColor(Color.parseColor("#89B4FA"))
                 if (upgradable.isEmpty()) {
                     Toast.makeText(this@MainActivity, "현재 최신 버전입니다 (v$currentVer)", Toast.LENGTH_SHORT).show()
