@@ -99,6 +99,9 @@ class MainActivity : AppCompatActivity() {
             requestPermissionsIfNeeded()
             setupClicks()
             setupBackExitHandler()
+            if (savedInstanceState == null && !AdvisorServerService.isRunning.value) {
+                AdvisorServerService.resetLogs()
+            }
             refreshLocalLabels()
             initRuntime()
             observeState()
@@ -691,7 +694,9 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton("취소", null)
                     .setPositiveButton("종료") { _, _ ->
                         if (AdvisorServerService.isRunning.value) {
-                            AdvisorServerService.stop(this@MainActivity)
+                            AdvisorServerService.stop(this@MainActivity, clearLogs = true)
+                        } else {
+                            AdvisorServerService.resetLogs()
                         }
                         finishAndRemoveTask()
                     }

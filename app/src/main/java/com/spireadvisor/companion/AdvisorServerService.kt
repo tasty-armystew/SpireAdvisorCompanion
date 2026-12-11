@@ -24,6 +24,7 @@ class AdvisorServerService : Service() {
     companion object {
         const val ACTION_START = "com.spireadvisor.companion.START"
         const val ACTION_STOP = "com.spireadvisor.companion.STOP"
+        const val ACTION_STOP_CLEAR = "com.spireadvisor.companion.STOP_CLEAR"
         const val ACTION_REFRESH_NOTIF = "com.spireadvisor.companion.REFRESH_NOTIF"
         private const val CHANNEL_ID = "spire_advisor_server"
         private const val NOTIF_ID = 47800
@@ -57,8 +58,15 @@ class AdvisorServerService : Service() {
             }
         }
 
-        fun stop(context: Context) {
-            val intent = Intent(context, AdvisorServerService::class.java).setAction(ACTION_STOP)
+        fun resetLogs() {
+            synchronized(_logLines) {
+                _logLines.value = listOf("서버 대기 중...\n")
+            }
+        }
+
+        fun stop(context: Context, clearLogs: Boolean = false) {
+            val action = if (clearLogs) ACTION_STOP_CLEAR else ACTION_STOP
+            val intent = Intent(context, AdvisorServerService::class.java).setAction(action)
             context.startService(intent)
         }
 
@@ -94,9 +102,13 @@ class AdvisorServerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> {
+            ACTION_STOP, ACTION_STOP_CLEAR -> {
+                val clear = intent?.action == ACTION_STOP_CLEAR
                 stopServer()
                 stopSelf()
+                if (clear) {
+                    resetLogs()
+                }
                 return START_NOT_STICKY
             }
             ACTION_REFRESH_NOTIF -> {
