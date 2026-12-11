@@ -273,11 +273,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             status.modelsLocal == null || status.modelsUpdateAvailable -> {
                                 canUpdateModels = true
-                                val actionLabel = if (status.modelsLocal == null) {
-                                    "모델 다운로드 (${status.modelsRemote})"
-                                } else {
-                                    "모델 업데이트 (${status.modelsRemote})"
-                                }
+                                val actionLabel = if (status.modelsLocal == null) "최신 AI 모델 다운로드" else "모델 업데이트"
                                 tvModelsVersion.text = if (status.modelsLocal == null) {
                                     "미설치 → ${status.modelsRemote}"
                                 } else {
@@ -304,11 +300,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             status.modLocal == null || status.modUpdateAvailable -> {
                                 canUpdateMod = true
-                                val actionLabel = if (status.modLocal == null) {
-                                    "모드 받기 (${status.modRemote})"
-                                } else {
-                                    "모드 업데이트 (${status.modRemote})"
-                                }
+                                val actionLabel = if (status.modLocal == null) "최신 모드 받기" else "모드 업데이트"
                                 tvModVersion.text = if (status.modLocal == null) {
                                     "모드(.zip): 미설치 → ${status.modRemote}"
                                 } else {
@@ -329,15 +321,20 @@ class MainActivity : AppCompatActivity() {
                     "server" -> {
                         when {
                             status.serverRemote == null -> {
-                                tvServerVersion.text = "서버 리소스: 조회 실패 (${status.serverLocal})"
+                                tvServerVersion.text = "서버 리소스: 조회 실패"
                                 Toast.makeText(this@MainActivity, "서버 버전 조회 실패", Toast.LENGTH_SHORT).show()
                                 applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
                             }
-                            status.serverUpdateAvailable -> {
+                            status.serverLocal == null || status.serverUpdateAvailable -> {
                                 canUpdateServer = true
-                                tvServerVersion.text = "서버 리소스: 업데이트 가능 (${status.serverLocal} → ${status.serverRemote})"
+                                val actionLabel = if (status.serverLocal == null) "최신 서버 코드 받기" else "서버 업데이트"
+                                tvServerVersion.text = if (status.serverLocal == null) {
+                                    "서버 리소스: 미설치 → ${status.serverRemote}"
+                                } else {
+                                    "서버 리소스: 업데이트 가능 (${status.serverLocal} → ${status.serverRemote})"
+                                }
                                 tvServerVersion.setTextColor(Color.parseColor("#F9E2AF"))
-                                applyButtonState(btnUpdateServer, "서버 코드 업데이트", "#94E2D5", "#11111B")
+                                applyButtonState(btnUpdateServer, actionLabel, "#94E2D5", "#11111B")
                             }
                             else -> {
                                 canUpdateServer = false
@@ -646,7 +643,7 @@ class MainActivity : AppCompatActivity() {
                     return@launch
                 }
                 val labels = commits.map { (sha, title) ->
-                    val mark = if (sha == current) " [현재]" else ""
+                    val mark = if (sha == current) " (현재)" else ""
                     "$sha$mark · $title"
                 }.toTypedArray()
                 if (!isFinishing && !isDestroyed) {
