@@ -342,9 +342,13 @@ object RuntimeManager {
         return result
     }
 
-    fun downloadLatestModels(context: Context, onProgress: (Int, String) -> Unit): Int {
-        onProgress(0, "SpireNet 최신 릴리스 확인 중...")
-        val tag = fetchLatestReleaseTag("YuuLuo/spirenet")
+    fun downloadLatestModels(
+        context: Context,
+        targetTag: String? = null,
+        onProgress: (Int, String) -> Unit
+    ): Int {
+        onProgress(0, if (targetTag == null) "SpireNet 최신 릴리스 확인 중..." else "SpireNet $targetTag 확인 중...")
+        val tag = targetTag ?: fetchLatestReleaseTag("YuuLuo/spirenet")
         val assetList = fetchReleaseAssetUrls("YuuLuo/spirenet", tag)
 
         var zipUrl: String? = null
@@ -416,9 +420,13 @@ object RuntimeManager {
         return count
     }
 
-    fun downloadLatestModToDownloads(context: Context, onProgress: (Int, String) -> Unit): String {
-        onProgress(0, "SpireAdvisor 최신 릴리스 확인 중...")
-        val tag = fetchLatestReleaseTag("YuuLuo/spire-advisor")
+    fun downloadLatestModToDownloads(
+        context: Context,
+        targetTag: String? = null,
+        onProgress: (Int, String) -> Unit
+    ): String {
+        onProgress(0, if (targetTag == null) "SpireAdvisor 최신 릴리스 확인 중..." else "SpireAdvisor $targetTag 확인 중...")
+        val tag = targetTag ?: fetchLatestReleaseTag("YuuLuo/spire-advisor")
         val assetList = fetchReleaseAssetUrls("YuuLuo/spire-advisor", tag)
         val modPair = assetList.firstOrNull { (name, _) ->
             name.startsWith("SpireAdvisor-") && name.endsWith(".zip")
@@ -452,17 +460,29 @@ object RuntimeManager {
         return modName
     }
 
-    fun updateServerCode(context: Context, onProgress: (Int, String) -> Unit) {
-        onProgress(10, "SpireAdvisor 최신 서버 코드 받는 중...")
-        val latestSha = runCatching {
+    fun updateServerCode(
+        context: Context,
+        targetSha: String? = null,
+        onProgress: (Int, String) -> Unit
+    ) {
+        val label = targetSha ?: "최신"
+        onProgress(10, "SpireAdvisor 서버 코드($label) 받는 중...")
+        val resolvedSha = targetSha ?: runCatching {
             fetchLatestCommitSha("YuuLuo/spire-advisor")
         }.getOrNull()
-        val tmpZip = File(context.cacheDir, "spire-advisor-main.zip")
-        downloadFile("https://github.com/YuuLuo/spire-advisor/archive/refs/heads/main.zip", tmpZip) { pct ->
-            onProgress(pct, "서버 소스 다운로드 중... $pct%")
+        val zipUrl = if (targetSha != null) {
+            "https://github.com/YuuLuo/spire-advisor/archive/$targetSha.zip"
+        } else {
+            "https://github.com/YuuLuo/spire-advisor/archive/refs/heads/main.zip"
+        }
+        val tmpZip = File(context.cacheDir, "spire-advisor-src.zip")
+        downloadFile(zipUrl, tmpZip) { pct ->
+            onProgress(pct, "서버 소스($label) 다운로드 중... $pct%")
         }
         onProgress(100, "서버 코드 및 vocab 반영 중...")
         val advDir = advisorRoot(context).apply { mkdirs() }
+        File(advDir, "server").deleteRecursively()
+        File(advDir, "vocab").deleteRecursively()
         val canonicalAdv = advDir.canonicalPath + File.separator
         ZipInputStream(BufferedInputStream(tmpZip.inputStream())).use { zis ->
             var entry = zis.nextEntry
@@ -486,7 +506,73 @@ object RuntimeManager {
             }
         }
         tmpZip.delete()
-        prefs(context).edit().putString("server_sha", latestSha ?: "installed").apply()
+        prefs(context).edit().putString("server_sha", resolvedSha ?: "installed").apply()
+    }
+
+    fun fetchRepoReleaseTags(repo: String, limit: Int = 15): List<String> {
+        val html = runCatching { fetchText("https://github.com/$repo/releases") }.getOrNull()
+        if (!html.isNullOrEmpty()) {
+            val regex = Regex("""href="/$repo/releases/tag/([^"?#]+)"""")
+            val tags = regex.findAll(html)
+                .map { it.groupValues[1] }
+                .distinct()
+                .take(limit)
+                .toList()
+            if (tags.isNotEmpty()) return tags
+        }
+        val conn = (URL("https://api.github.com/repos/$repo/releases?per_page=$limit").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 15000
+            setRequestProperty("User-Agent", "SpireAdvisorCompanion/1.0")
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            if (conn.responseCode !in 200..299) error("릴리스 목록 조회 실패: HTTP ${conn.responseCode}")
+            val arr = org.json.JSONArray(conn.inputStream.bufferedReader().readText())
+            return (0 until arr.length()).mapNotNull { i ->
+                arr.getJSONObject(i).optString("tag_name").takeIf { it.isNotEmpty() }
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun fetchRecentServerCommits(limit: Int = 15): List<Pair<String, String>> {
+        val repo = "YuuLuo/spire-advisor"
+        val atom = runCatching { fetchText("https://github.com/$repo/commits/main.atom") }.getOrNull()
+        if (!atom.isNullOrEmpty()) {
+            val entryRegex = Regex("""<entry>.*?</entry>""", setOf(RegexOption.DOT_MATCHES_ALL))
+            val idRegex = Regex("""Commit/([0-9a-f]{40})""")
+            val titleRegex = Regex("""<title[^>]*>\s*(.*?)\s*</title>""", setOf(RegexOption.DOT_MATCHES_ALL))
+            val list = entryRegex.findAll(atom).mapNotNull { m ->
+                val block = m.value
+                val sha = idRegex.find(block)?.groupValues?.get(1)?.substring(0, 7) ?: return@mapNotNull null
+                val rawTitle = titleRegex.find(block)?.groupValues?.get(1)?.replace(Regex("""\s+"""), " ")?.trim().orEmpty()
+                val title = rawTitle.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                sha to title.take(48)
+            }.take(limit).toList()
+            if (list.isNotEmpty()) return list
+        }
+        val conn = (URL("https://api.github.com/repos/$repo/commits?per_page=$limit").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 15000
+            setRequestProperty("User-Agent", "SpireAdvisorCompanion/1.0")
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            if (conn.responseCode !in 200..299) error("커밋 목록 조회 실패: HTTP ${conn.responseCode}")
+            val arr = org.json.JSONArray(conn.inputStream.bufferedReader().readText())
+            return (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.getJSONObject(i)
+                val sha = obj.optString("sha").takeIf { it.length >= 7 }?.substring(0, 7) ?: return@mapNotNull null
+                val msg = obj.optJSONObject("commit")?.optString("message")?.lineSequence()?.firstOrNull().orEmpty()
+                sha to msg.take(48)
+            }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     fun fetchAppReleases(): List<Pair<String, Boolean>> {

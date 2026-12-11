@@ -44,6 +44,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvModelsInfo: TextView
     private lateinit var tvModVersion: TextView
     private lateinit var tvServerVersion: TextView
+    private lateinit var tvModelsHistory: TextView
+    private lateinit var tvModHistory: TextView
+    private lateinit var tvServerHistory: TextView
     private lateinit var tvModInfo: TextView
     private lateinit var tvLog: TextView
     private lateinit var tvCopyLog: TextView
@@ -76,6 +79,9 @@ class MainActivity : AppCompatActivity() {
             tvModelsInfo = findViewById(R.id.tvModelsInfo)
             tvModVersion = findViewById(R.id.tvModVersion)
             tvServerVersion = findViewById(R.id.tvServerVersion)
+            tvModelsHistory = findViewById(R.id.tvModelsHistory)
+            tvModHistory = findViewById(R.id.tvModHistory)
+            tvServerHistory = findViewById(R.id.tvServerHistory)
             tvModInfo = findViewById(R.id.tvModInfo)
             tvLog = findViewById(R.id.tvLog)
             tvCopyLog = findViewById(R.id.tvCopyLog)
@@ -445,32 +451,7 @@ class MainActivity : AppCompatActivity() {
                 checkUpdateFor("models")
                 return@setOnClickListener
             }
-            setActionsEnabled(false)
-            progressModels.visibility = View.VISIBLE
-            progressModels.progress = 0
-            scope.launch {
-                try {
-                    val count = withContext(Dispatchers.IO) {
-                        RuntimeManager.downloadLatestModels(this@MainActivity) { pct, msg ->
-                            runOnUiThread {
-                                progressModels.progress = pct
-                                tvModelsInfo.text = msg
-                            }
-                        }
-                    }
-                    canUpdateModels = false
-                    applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
-                    AdvisorServerService.appendLog("최신 AI 모델 ${count}개 설치 완료!")
-                    Toast.makeText(this@MainActivity, "모델 ${count}개 다운로드 완료!", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    AdvisorServerService.appendLog("모델 다운로드 오류: ${e.message}")
-                    Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
-                } finally {
-                    progressModels.visibility = View.GONE
-                    setActionsEnabled(true)
-                    refreshLocalLabels()
-                }
-            }
+            performModelsDownload(null)
         }
 
         btnDownloadMod.setOnClickListener {
@@ -478,27 +459,7 @@ class MainActivity : AppCompatActivity() {
                 checkUpdateFor("mod")
                 return@setOnClickListener
             }
-            setActionsEnabled(false)
-            scope.launch {
-                try {
-                    val fileName = withContext(Dispatchers.IO) {
-                        RuntimeManager.downloadLatestModToDownloads(this@MainActivity) { _, msg ->
-                            runOnUiThread { tvModInfo.text = msg }
-                        }
-                    }
-                    canUpdateMod = false
-                    applyButtonState(btnDownloadMod, "모드 업데이트 확인", "#45475A", "#CDD6F4")
-                    tvModInfo.text = "Download 폴더에 저장됨: $fileName (STS2 런처에서 추가)"
-                    AdvisorServerService.appendLog("모드 다운로드 완료: Download/$fileName")
-                    Toast.makeText(this@MainActivity, "Download/$fileName 저장 완료!", Toast.LENGTH_LONG).show()
-                    refreshLocalLabels()
-                } catch (e: Exception) {
-                    AdvisorServerService.appendLog("모드 다운로드 오류: ${e.message}")
-                    Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
-                } finally {
-                    setActionsEnabled(true)
-                }
-            }
+            performModDownload(null)
         }
 
         btnUpdateServer.setOnClickListener {
@@ -506,26 +467,168 @@ class MainActivity : AppCompatActivity() {
                 checkUpdateFor("server")
                 return@setOnClickListener
             }
-            setActionsEnabled(false)
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        RuntimeManager.updateServerCode(this@MainActivity) { _, msg ->
-                            runOnUiThread { tvModInfo.text = msg }
+            performServerUpdate(null)
+        }
+
+        tvModelsHistory.setOnClickListener { openModelsHistoryPicker() }
+        tvModHistory.setOnClickListener { openModHistoryPicker() }
+        tvServerHistory.setOnClickListener { openServerHistoryPicker() }
+    }
+
+    private fun performModelsDownload(targetTag: String?) {
+        setActionsEnabled(false)
+        progressModels.visibility = View.VISIBLE
+        progressModels.progress = 0
+        scope.launch {
+            try {
+                val count = withContext(Dispatchers.IO) {
+                    RuntimeManager.downloadLatestModels(this@MainActivity, targetTag) { pct, msg ->
+                        runOnUiThread {
+                            progressModels.progress = pct
+                            tvModelsInfo.text = msg
                         }
                     }
-                    canUpdateServer = false
-                    applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
-                    tvModInfo.text = "서버 리소스 최신화 완료!"
-                    AdvisorServerService.appendLog("SpireAdvisor 서버 리소스 최신화 완료!")
-                    Toast.makeText(this@MainActivity, "서버 리소스 업데이트 완료!", Toast.LENGTH_SHORT).show()
-                    refreshLocalLabels()
-                } catch (e: Exception) {
-                    AdvisorServerService.appendLog("서버 업데이트 오류: ${e.message}")
-                    Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
-                } finally {
-                    setActionsEnabled(true)
                 }
+                canUpdateModels = false
+                applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
+                AdvisorServerService.appendLog("AI 모델 ${count}개 설치 완료! (${targetTag ?: "최신"})")
+                Toast.makeText(this@MainActivity, "모델 ${count}개 다운로드 완료!", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                AdvisorServerService.appendLog("모델 다운로드 오류: ${e.message}")
+                Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                progressModels.visibility = View.GONE
+                setActionsEnabled(true)
+                refreshLocalLabels()
+            }
+        }
+    }
+
+    private fun performModDownload(targetTag: String?) {
+        setActionsEnabled(false)
+        scope.launch {
+            try {
+                val fileName = withContext(Dispatchers.IO) {
+                    RuntimeManager.downloadLatestModToDownloads(this@MainActivity, targetTag) { _, msg ->
+                        runOnUiThread { tvModInfo.text = msg }
+                    }
+                }
+                canUpdateMod = false
+                applyButtonState(btnDownloadMod, "모드 업데이트 확인", "#45475A", "#CDD6F4")
+                tvModInfo.text = "Download 폴더에 저장됨: $fileName (STS2 런처에서 추가)"
+                AdvisorServerService.appendLog("모드 다운로드 완료: Download/$fileName")
+                Toast.makeText(this@MainActivity, "Download/$fileName 저장 완료!", Toast.LENGTH_LONG).show()
+                refreshLocalLabels()
+            } catch (e: Exception) {
+                AdvisorServerService.appendLog("모드 다운로드 오류: ${e.message}")
+                Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                setActionsEnabled(true)
+            }
+        }
+    }
+
+    private fun performServerUpdate(targetSha: String?) {
+        setActionsEnabled(false)
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    RuntimeManager.updateServerCode(this@MainActivity, targetSha) { _, msg ->
+                        runOnUiThread { tvModInfo.text = msg }
+                    }
+                }
+                canUpdateServer = false
+                applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
+                tvModInfo.text = "서버 리소스 반영 완료! (${targetSha ?: "최신"})"
+                AdvisorServerService.appendLog("SpireAdvisor 서버 리소스 반영 완료! (${targetSha ?: "최신"})")
+                Toast.makeText(this@MainActivity, "서버 리소스 업데이트 완료!", Toast.LENGTH_SHORT).show()
+                refreshLocalLabels()
+            } catch (e: Exception) {
+                AdvisorServerService.appendLog("서버 업데이트 오류: ${e.message}")
+                Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                setActionsEnabled(true)
+            }
+        }
+    }
+
+    private fun openModelsHistoryPicker() {
+        val current = RuntimeManager.getLocalModelsTag(this)
+        Toast.makeText(this, "모델 버전 목록 조회 중...", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            try {
+                val tags = withContext(Dispatchers.IO) {
+                    RuntimeManager.fetchRepoReleaseTags("YuuLuo/spirenet")
+                }
+                if (tags.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "버전 목록이 비어 있습니다.", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val labels = tags.map { t -> if (t == current) "$t (현재)" else t }.toTypedArray()
+                if (!isFinishing && !isDestroyed) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("AI 모델 버전 선택")
+                        .setItems(labels) { _, which -> performModelsDownload(tags[which]) }
+                        .setNegativeButton("닫기", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "조회 실패: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun openModHistoryPicker() {
+        val current = RuntimeManager.getLocalModTag(this)
+        Toast.makeText(this, "모드 버전 목록 조회 중...", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            try {
+                val tags = withContext(Dispatchers.IO) {
+                    RuntimeManager.fetchRepoReleaseTags("YuuLuo/spire-advisor")
+                }
+                if (tags.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "버전 목록이 비어 있습니다.", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val labels = tags.map { t -> if (t == current) "$t (현재)" else t }.toTypedArray()
+                if (!isFinishing && !isDestroyed) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("SpireAdvisor 모드 버전 선택")
+                        .setItems(labels) { _, which -> performModDownload(tags[which]) }
+                        .setNegativeButton("닫기", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "조회 실패: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun openServerHistoryPicker() {
+        val current = RuntimeManager.getLocalServerSha(this)
+        Toast.makeText(this, "서버 커밋 목록 조회 중...", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            try {
+                val commits = withContext(Dispatchers.IO) {
+                    RuntimeManager.fetchRecentServerCommits()
+                }
+                if (commits.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "커밋 목록이 비어 있습니다.", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val labels = commits.map { (sha, title) ->
+                    val mark = if (sha == current) " [현재]" else ""
+                    "$sha$mark · $title"
+                }.toTypedArray()
+                if (!isFinishing && !isDestroyed) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("서버 리소스 커밋 선택")
+                        .setItems(labels) { _, which -> performServerUpdate(commits[which].first) }
+                        .setNegativeButton("닫기", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "조회 실패: ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -534,6 +637,9 @@ class MainActivity : AppCompatActivity() {
         btnDownloadModels.isEnabled = enabled
         btnDownloadMod.isEnabled = enabled
         btnUpdateServer.isEnabled = enabled
+        tvModelsHistory.isEnabled = enabled
+        tvModHistory.isEnabled = enabled
+        tvServerHistory.isEnabled = enabled
     }
 
     private fun getCurrentAppVersion(): String {
