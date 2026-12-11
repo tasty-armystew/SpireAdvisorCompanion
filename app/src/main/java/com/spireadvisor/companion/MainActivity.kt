@@ -652,9 +652,28 @@ class MainActivity : AppCompatActivity() {
                     "$sha$mark · $title"
                 }.toTypedArray()
                 if (!isFinishing && !isDestroyed) {
+                    val adapter = object : android.widget.ArrayAdapter<String>(
+                        this@MainActivity,
+                        android.R.layout.select_dialog_item,
+                        labels
+                    ) {
+                        override fun getView(
+                            position: Int,
+                            convertView: android.view.View?,
+                            parent: android.view.ViewGroup
+                        ): android.view.View {
+                            val v = super.getView(position, convertView, parent)
+                            (v as? TextView)?.apply {
+                                isSingleLine = true
+                                ellipsize = android.text.TextUtils.TruncateAt.END
+                                textSize = 15f
+                            }
+                            return v
+                        }
+                    }
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle("서버 리소스 커밋 선택")
-                        .setItems(labels) { _, which -> performServerUpdate(commits[which].first) }
+                        .setTitle("서버 리소스 버전 선택")
+                        .setAdapter(adapter) { _, which -> performServerUpdate(commits[which].first) }
                         .setNegativeButton("닫기", null)
                         .show()
                 }

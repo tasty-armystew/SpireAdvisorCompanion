@@ -538,7 +538,7 @@ object RuntimeManager {
         }
     }
 
-    fun fetchRecentServerCommits(limit: Int = 15): List<Pair<String, String>> {
+    fun fetchRecentServerCommits(limit: Int = 10): List<Pair<String, String>> {
         val repo = "YuuLuo/spire-advisor"
         val atom = runCatching { fetchText("https://github.com/$repo/commits/main.atom") }.getOrNull()
         if (!atom.isNullOrEmpty()) {
@@ -549,8 +549,14 @@ object RuntimeManager {
                 val block = m.value
                 val sha = idRegex.find(block)?.groupValues?.get(1)?.substring(0, 7) ?: return@mapNotNull null
                 val rawTitle = titleRegex.find(block)?.groupValues?.get(1)?.replace(Regex("""\s+"""), " ")?.trim().orEmpty()
-                val title = rawTitle.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
-                sha to title.take(48)
+                val title = rawTitle
+                    .replace("&amp;", "&")
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .replace("&quot;", "\"")
+                    .replace("&#39;", "'")
+                    .replace("&apos;", "'")
+                sha to title.take(80)
             }.take(limit).toList()
             if (list.isNotEmpty()) return list
         }
@@ -568,7 +574,7 @@ object RuntimeManager {
                 val obj = arr.getJSONObject(i)
                 val sha = obj.optString("sha").takeIf { it.length >= 7 }?.substring(0, 7) ?: return@mapNotNull null
                 val msg = obj.optJSONObject("commit")?.optString("message")?.lineSequence()?.firstOrNull().orEmpty()
-                sha to msg.take(48)
+                sha to msg.take(80)
             }
         } finally {
             conn.disconnect()
