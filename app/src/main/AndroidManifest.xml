@@ -42,6 +42,16 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Bind-only anchor: a launcher that supports the BIND_HELPER contract binds here
+             while the game is on screen so Android keeps the server alive under memory pressure. -->
+        <service
+            android:name=".PriorityAnchorService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.game.sts2launcher.modmanager.action.BIND_HELPER" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

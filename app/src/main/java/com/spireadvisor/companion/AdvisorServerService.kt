@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -146,9 +148,28 @@ class AdvisorServerService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * Keeps [PriorityAnchorService] created for as long as this service lives, so a launcher's
+     * pending binding to it attaches exactly while the server is meant to be running.
+     */
+    private val anchorConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
+        override fun onServiceDisconnected(name: ComponentName?) = Unit
+    }
+    private var anchorBound = false
+
     override fun onCreate() {
         super.onCreate()
         ensureChannel(this)
+        anchorBound = try {
+            bindService(
+                Intent(this, PriorityAnchorService::class.java),
+                anchorConnection,
+                Context.BIND_AUTO_CREATE
+            )
+        } catch (e: Exception) {
+            false
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -350,6 +371,14 @@ class AdvisorServerService : Service() {
     override fun onDestroy() {
         if (serverProcess != null) {
             stopServer()
+        }
+        if (anchorBound) {
+            anchorBound = false
+            try {
+                unbindService(anchorConnection)
+            } catch (e: Exception) {
+                // Already gone with the process; nothing to release.
+            }
         }
         super.onDestroy()
     }
