@@ -242,7 +242,7 @@
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:backgroundTint="#45475A"
-                        android:text="모델 업데이트 확인"
+                        android:text="업데이트 확인"
                         android:textColor="#CDD6F4"
                         android:textStyle="bold" />
 
@@ -252,7 +252,7 @@
                         android:layout_height="46dp"
                         android:layout_weight="1"
                         android:backgroundTint="#45475A"
-                        android:text="모델 파일 가져오기"
+                        android:text="모델 가져오기"
                         android:textColor="#CDD6F4"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -320,7 +320,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="모드 파일 내보내기는 Download 폴더로 저장됩니다."
+                    android:text="모드 내보내기는 Download 폴더로 저장됩니다."
                     android:textColor="#7F849C"
                     android:textSize="11sp" />
 
@@ -337,7 +337,7 @@
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:backgroundTint="#45475A"
-                        android:text="서버 업데이트 확인"
+                        android:text="업데이트 확인"
                         android:textColor="#CDD6F4"
                         android:textStyle="bold" />
 
@@ -347,7 +347,7 @@
                         android:layout_height="46dp"
                         android:layout_weight="1"
                         android:backgroundTint="#45475A"
-                        android:text="모드 파일 내보내기"
+                        android:text="모드 내보내기"
                         android:textColor="#CDD6F4"
                         android:textStyle="bold" />
                 </LinearLayout>

@@ -205,7 +205,7 @@ class MainActivity : AppCompatActivity() {
             tvModelsVersion.text = if (mTag != null) "설치됨 ($mTag)" else "설치됨 (${models.size}개)"
             tvModelsVersion.setTextColor(Color.parseColor("#A6ADC8"))
             if (!canUpdateModels) {
-                applyButtonState(btnDownloadModels, "모델 업데이트 확인", "#45475A", "#CDD6F4")
+                applyButtonState(btnDownloadModels, "업데이트 확인", "#45475A", "#CDD6F4")
             }
         }
 
@@ -220,10 +220,10 @@ class MainActivity : AppCompatActivity() {
             tvServerVersion.text = "설치됨 ($srvSha)"
             tvServerVersion.setTextColor(Color.parseColor("#A6ADC8"))
             if (!canUpdateServer) {
-                applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
+                applyButtonState(btnUpdateServer, "업데이트 확인", "#45475A", "#CDD6F4")
             }
         }
-        applyButtonState(btnDownloadMod, "모드 파일 내보내기", "#45475A", "#CDD6F4")
+        applyButtonState(btnDownloadMod, "모드 내보내기", "#45475A", "#CDD6F4")
         updateServerButtonState(AdvisorServerService.isRunning.value)
     }
 
@@ -276,7 +276,7 @@ class MainActivity : AppCompatActivity() {
                             status.modelsRemote == null -> {
                                 tvModelsVersion.text = "조회 실패"
                                 Toast.makeText(this@MainActivity, "모델 버전 조회 실패", Toast.LENGTH_SHORT).show()
-                                applyButtonState(btnDownloadModels, "모델 업데이트 확인", "#45475A", "#CDD6F4")
+                                applyButtonState(btnDownloadModels, "업데이트 확인", "#45475A", "#CDD6F4")
                             }
                             status.modelsLocal == null || status.modelsUpdateAvailable -> {
                                 canUpdateModels = true
@@ -293,7 +293,7 @@ class MainActivity : AppCompatActivity() {
                                 canUpdateModels = false
                                 tvModelsVersion.text = "최신 (${status.modelsLocal})"
                                 tvModelsVersion.setTextColor(Color.parseColor("#A6E3A1"))
-                                applyButtonState(btnDownloadModels, "모델 업데이트 확인", "#45475A", "#CDD6F4")
+                                applyButtonState(btnDownloadModels, "업데이트 확인", "#45475A", "#CDD6F4")
                                 Toast.makeText(this@MainActivity, "AI 모델이 이미 최신입니다 (${status.modelsLocal})", Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -303,7 +303,7 @@ class MainActivity : AppCompatActivity() {
                             status.serverRemote == null -> {
                                 tvServerVersion.text = "조회 실패"
                                 Toast.makeText(this@MainActivity, "리소스 버전 조회 실패", Toast.LENGTH_SHORT).show()
-                                applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
+                                applyButtonState(btnUpdateServer, "업데이트 확인", "#45475A", "#CDD6F4")
                             }
                             status.serverLocal == null || status.serverUpdateAvailable -> {
                                 canUpdateServer = true
@@ -320,7 +320,7 @@ class MainActivity : AppCompatActivity() {
                                 canUpdateServer = false
                                 tvServerVersion.text = "최신 (${status.serverLocal})"
                                 tvServerVersion.setTextColor(Color.parseColor("#A6E3A1"))
-                                applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
+                                applyButtonState(btnUpdateServer, "업데이트 확인", "#45475A", "#CDD6F4")
                                 Toast.makeText(this@MainActivity, "서버 리소스가 이미 최신입니다 (${status.serverLocal})", Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -447,7 +447,7 @@ class MainActivity : AppCompatActivity() {
                 "최신 SpireAdvisor 모드(.zip) 파일을 스마트폰 Download 폴더로 저장할까요?"
             }
             AlertDialog.Builder(this)
-                .setTitle("모드 파일 내보내기")
+                .setTitle("모드 내보내기")
                 .setMessage(msg)
                 .setPositiveButton("확인") { _, _ -> performModDownload(null) }
                 .setNegativeButton("취소", null)
@@ -511,7 +511,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     finished = true
                     canUpdateModels = false
-                    applyButtonState(btnDownloadModels, "모델 업데이트 확인", "#45475A", "#CDD6F4")
+                    applyButtonState(btnDownloadModels, "업데이트 확인", "#45475A", "#CDD6F4")
                     AdvisorServerService.appendLog("AI 모델 ${count}개 설치 완료! (${targetTag ?: "최신"})")
                     Toast.makeText(this@MainActivity, "모델 ${count}개 다운로드 완료!", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
@@ -620,13 +620,47 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val managed = RuntimeManager.managedModelNames(this)
-        val labels = models.map { f ->
-            val origin = if (f.name in managed) "릴리스" else "직접 추가"
-            "${f.name} · ${f.length() / (1024 * 1024)}MB · $origin"
-        }.toTypedArray()
+        val adapter = object : android.widget.ArrayAdapter<java.io.File>(this, 0, models) {
+            override fun getView(
+                position: Int,
+                convertView: View?,
+                parent: android.view.ViewGroup
+            ): View {
+                val dp = resources.displayMetrics.density
+                val container = (convertView as? android.widget.LinearLayout)
+                    ?: android.widget.LinearLayout(this@MainActivity).apply {
+                        orientation = android.widget.LinearLayout.VERTICAL
+                        setPadding((24 * dp).toInt(), (10 * dp).toInt(), (24 * dp).toInt(), (10 * dp).toInt())
+                    addView(TextView(this@MainActivity).apply {
+                        textSize = 14f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        setTextColor(Color.parseColor("#CDD6F4"))
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        textSize = 11f
+                        setTextColor(Color.parseColor("#9399B2"))
+                        isSingleLine = true
+                        ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                    })
+                }
+                val f = models[position]
+                val titleView = container.getChildAt(0) as TextView
+                val subView = container.getChildAt(1) as TextView
+                val origin = if (f.name in managed) "릴리스" else "직접 추가"
+                val baseRole = if (f.name.contains('-')) f.name.substringBefore('-') else f.name.substringBeforeLast('.')
+                val roleLabel = if (f.name.contains("dread", ignoreCase = true) && !baseRole.contains("dread", ignoreCase = true)) {
+                    "$baseRole (Dread)"
+                } else {
+                    baseRole
+                }
+                titleView.text = "$roleLabel · $origin"
+                subView.text = f.name
+                return container
+            }
+        }
         AlertDialog.Builder(this)
             .setTitle("설치된 모델 (눌러서 삭제)")
-            .setItems(labels) { _, which ->
+            .setAdapter(adapter) { _, which ->
                 val target = models[which]
                 AlertDialog.Builder(this)
                     .setTitle("모델 삭제")
@@ -661,7 +695,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     finished = true
                     canUpdateServer = false
-                    applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
+                    applyButtonState(btnUpdateServer, "업데이트 확인", "#45475A", "#CDD6F4")
                     val installedLabel = RuntimeManager.getLocalServerSha(this@MainActivity) ?: (targetTag ?: "최신")
                     tvModInfo.text = "서버 리소스 반영 완료! ($installedLabel)"
                     AdvisorServerService.appendLog("SpireAdvisor 서버 리소스 반영 완료! ($installedLabel)")
