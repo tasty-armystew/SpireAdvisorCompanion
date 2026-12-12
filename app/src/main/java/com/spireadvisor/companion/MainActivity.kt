@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.View
 import android.widget.ProgressBar
@@ -18,6 +19,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -58,6 +60,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDownloadModels: MaterialButton
     private lateinit var btnDownloadMod: MaterialButton
     private lateinit var btnUpdateServer: MaterialButton
+    private lateinit var btnImportModel: MaterialButton
+    private lateinit var btnExtraModels: MaterialButton
 
     private var canUpdateModels = false
     private var canUpdateMod = false
@@ -65,6 +69,19 @@ class MainActivity : AppCompatActivity() {
     private var pendingStartServerAfterPermission = false
     private var cachedAppUpdate: RuntimeManager.AppUpdateInfo? = null
     private var lastAppUpdateCheckMs = 0L
+
+    /** Launchers this app can start, in order of preference. */
+    private val launcherPackages = listOf(
+        "com.megacrit.sts2re",
+        "com.droiddeck.launcher",
+        "com.game.sts2launcher.modmanager"
+    )
+
+    /** System file picker for model files the user downloaded themselves (for example Dread checkpoints). */
+    private val pickModelFiles =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isNotEmpty()) importPickedModels(uris)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +110,8 @@ class MainActivity : AppCompatActivity() {
             btnDownloadModels = findViewById(R.id.btnDownloadModels)
             btnDownloadMod = findViewById(R.id.btnDownloadMod)
             btnUpdateServer = findViewById(R.id.btnUpdateServer)
+            btnImportModel = findViewById(R.id.btnImportModel)
+            btnExtraModels = findViewById(R.id.btnExtraModels)
 
             tvAppVersion.text = "앱 업데이트 확인"
             AdvisorServerService.ensureChannel(this)
@@ -229,7 +248,7 @@ class MainActivity : AppCompatActivity() {
             btnToggleServer.text = "AI 서버 끄기"
             btnToggleServer.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F38BA8"))
             btnToggleServer.setTextColor(Color.parseColor("#11111B"))
-            tvServerPrereq.text = "AI 추론 서버가 실행 중입니다."
+            tvServerPrereq.text = "AI 추론 서버가 실행 중입니다. 앱을 닫아도 계속 돌며, 알림창에서 끌 수 있습니다."
             tvServerPrereq.setTextColor(Color.parseColor("#A6E3A1"))
             return
         }
@@ -362,15 +381,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun observeState() {
         scope.launch {
-            AdvisorServerService.isRunning.collectLatest { running ->
-                if (running) {
-                    tvServerStatus.text = "● 실행 중"
-                    tvServerStatus.setTextColor(Color.parseColor("#A6E3A1"))
-                } else {
-                    tvServerStatus.text = "● 정지됨"
-                    tvServerStatus.setTextColor(Color.parseColor("#F38BA8"))
+            AdvisorServerService.state.collectLatest { state ->
+                val (label, color) = when (state) {
+                    AdvisorServerService.ServerState.READY -> "● 실행 중" to "#A6E3A1"
+                    AdvisorServerService.ServerState.STARTING -> "● 시작 중…" to "#F9E2AF"
+                    AdvisorServerService.ServerState.DEAD -> "● 비정상 종료" to "#F38BA8"
+                    AdvisorServerService.ServerState.STOPPED -> "● 정지됨" to "#A6ADC8"
                 }
-                updateServerButtonState(running)
+                tvServerStatus.text = label
+                tvServerStatus.setTextColor(Color.parseColor(color))
+                updateServerButtonState(
+                    state == AdvisorServerService.ServerState.STARTING ||
+                        state == AdvisorServerService.ServerState.READY
+                )
             }
         }
         scope.launch {
@@ -435,9 +458,8 @@ class MainActivity : AppCompatActivity() {
             if (!AdvisorServerService.isRunning.value && RuntimeManager.missingPrerequisites(this).isEmpty()) {
                 AdvisorServerService.start(this)
             }
-            val candidates = listOf("com.megacrit.sts2re", "com.droiddeck.launcher")
             var launched = false
-            for (pkg in candidates) {
+            for (pkg in launcherPackages) {
                 val intent = packageManager.getLaunchIntentForPackage(pkg)
                 if (intent != null) {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -447,7 +469,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             if (!launched) {
-                Toast.makeText(this, "Sts2MobileLauncher 또는 DroidDeck을 찾을 수 없습니다.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "설치된 STS2 런처를 찾을 수 없습니다. 런처를 직접 실행해 주세요.", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -474,6 +496,10 @@ class MainActivity : AppCompatActivity() {
             }
             performServerUpdate(null)
         }
+
+        btnImportModel.setOnClickListener { pickModelFiles.launch(arrayOf("*/*")) }
+        btnExtraModels.setOnClickListener { openExtraModelsPicker() }
+        tvModelsInfo.setOnClickListener { openModelManager() }
 
         tvModelsHistory.setOnClickListener { openModelsHistoryPicker() }
         tvModHistory.setOnClickListener { openModHistoryPicker() }
@@ -557,6 +583,124 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun displayNameOf(uri: Uri): String? = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+
+    private fun importPickedModels(uris: List<Uri>) {
+        setActionsEnabled(false)
+        tvModelsInfo.text = "모델 파일 가져오는 중..."
+        scope.launch {
+            var imported = 0
+            for (uri in uris) {
+                val name = displayNameOf(uri)
+                try {
+                    val saved = withContext(Dispatchers.IO) {
+                        RuntimeManager.importModel(this@MainActivity, uri, name)
+                    }
+                    imported++
+                    AdvisorServerService.appendLog("모델 가져오기 완료: $saved")
+                } catch (e: Exception) {
+                    AdvisorServerService.appendLog("모델 가져오기 실패 (${name ?: uri}): ${e.message}")
+                    Toast.makeText(this@MainActivity, "가져오기 실패: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            setActionsEnabled(true)
+            refreshLocalLabels()
+            if (imported > 0) {
+                Toast.makeText(this@MainActivity, "모델 ${imported}개를 가져왔습니다. 서버는 실행 중에도 새 모델을 인식합니다.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Checkpoints upstream attached to mod releases rather than a SpireNet release (Dread mode lives here). */
+    private fun openExtraModelsPicker() {
+        Toast.makeText(this, "추가 모델 목록 조회 중...", Toast.LENGTH_SHORT).show()
+        setActionsEnabled(false)
+        scope.launch {
+            try {
+                val installed = RuntimeManager.installedModels(this@MainActivity).map { it.name }.toSet()
+                val extras = withContext(Dispatchers.IO) { RuntimeManager.fetchExtraModels() }
+                if (extras.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "추가로 받을 수 있는 모델이 없습니다.", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val labels = extras.map { m ->
+                    val mark = if (m.name in installed) " (설치됨)" else ""
+                    "${m.name}$mark · ${m.tag}"
+                }.toTypedArray()
+                if (!isFinishing && !isDestroyed) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("추가 모델 받기 (Dread 등)")
+                        .setItems(labels) { _, which -> downloadExtraModel(extras[which]) }
+                        .setNegativeButton("닫기", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "조회 실패: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                setActionsEnabled(true)
+            }
+        }
+    }
+
+    private fun downloadExtraModel(model: RuntimeManager.ExtraModel) {
+        setActionsEnabled(false)
+        progressModels.visibility = View.VISIBLE
+        progressModels.progress = 0
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    RuntimeManager.downloadExtraModel(this@MainActivity, model) { pct ->
+                        runOnUiThread {
+                            progressModels.progress = pct
+                            tvModelsInfo.text = "${model.name} 다운로드 중... $pct%"
+                        }
+                    }
+                }
+                AdvisorServerService.appendLog("추가 모델 설치 완료: $saved (${model.tag})")
+                Toast.makeText(this@MainActivity, "$saved 설치 완료!", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                AdvisorServerService.appendLog("추가 모델 다운로드 오류: ${e.message}")
+                Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                progressModels.visibility = View.GONE
+                setActionsEnabled(true)
+                refreshLocalLabels()
+            }
+        }
+    }
+
+    /** Lists every installed model file and lets the user delete one. */
+    private fun openModelManager() {
+        val models = RuntimeManager.installedModels(this)
+        if (models.isEmpty() || isFinishing || isDestroyed) return
+        val managed = RuntimeManager.managedModelNames(this)
+        val labels = models.map { f ->
+            val origin = if (f.name in managed) "릴리스" else "직접 추가"
+            "${f.name} · ${f.length() / (1024 * 1024)}MB · $origin"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("설치된 모델 (눌러서 삭제)")
+            .setItems(labels) { _, which ->
+                val target = models[which]
+                AlertDialog.Builder(this)
+                    .setTitle("모델 삭제")
+                    .setMessage("${target.name} 을(를) 삭제할까요?")
+                    .setNegativeButton("취소", null)
+                    .setPositiveButton("삭제") { _, _ ->
+                        RuntimeManager.deleteModel(this, target.name)
+                        AdvisorServerService.appendLog("모델 삭제: ${target.name}")
+                        refreshLocalLabels()
+                    }
+                    .show()
+            }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+
     private fun performServerUpdate(targetSha: String?) {
         ensureServerStoppedThen {
             setActionsEnabled(false)
@@ -569,8 +713,9 @@ class MainActivity : AppCompatActivity() {
                     }
                     canUpdateServer = false
                     applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
-                    tvModInfo.text = "서버 리소스 반영 완료! (${targetSha ?: "최신"})"
-                    AdvisorServerService.appendLog("SpireAdvisor 서버 리소스 반영 완료! (${targetSha ?: "최신"})")
+                    val installedLabel = RuntimeManager.getLocalServerSha(this@MainActivity) ?: (targetSha ?: "최신")
+                    tvModInfo.text = "서버 리소스 반영 완료! ($installedLabel)"
+                    AdvisorServerService.appendLog("SpireAdvisor 서버 리소스 반영 완료! ($installedLabel)")
                     Toast.makeText(this@MainActivity, "서버 리소스 업데이트 완료!", Toast.LENGTH_SHORT).show()
                     refreshLocalLabels()
                 } catch (e: Exception) {
@@ -687,6 +832,8 @@ class MainActivity : AppCompatActivity() {
         btnDownloadModels.isEnabled = enabled
         btnDownloadMod.isEnabled = enabled
         btnUpdateServer.isEnabled = enabled
+        btnImportModel.isEnabled = enabled
+        btnExtraModels.isEnabled = enabled
         val chipAlpha = if (enabled) 1.0f else 0.45f
         tvModelsHistory.isEnabled = enabled
         tvModHistory.isEnabled = enabled
@@ -706,23 +853,20 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (isFinishing || isDestroyed) return
-                val msg = if (AdvisorServerService.isRunning.value) {
-                    "실행 중인 AI 서버를 끄고 앱을 종료할까요?"
-                } else {
-                    "SpireAdvisor 도우미를 종료할까요?"
+                if (!AdvisorServerService.isRunning.value) {
+                    AdvisorServerService.resetLogs()
+                    finishAndRemoveTask()
+                    return
                 }
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("앱 종료")
-                    .setMessage(msg)
-                    .setNegativeButton("취소", null)
-                    .setPositiveButton("종료") { _, _ ->
-                        if (AdvisorServerService.isRunning.value) {
-                            AdvisorServerService.stop(this@MainActivity, clearLogs = true)
-                        } else {
-                            AdvisorServerService.resetLogs()
-                        }
+                    .setTitle("AI 서버 실행 중")
+                    .setMessage("앱을 닫아도 서버는 계속 실행됩니다.\n상단 알림창의 [서버 끄기]로 언제든 끌 수 있습니다.")
+                    .setNeutralButton("취소", null)
+                    .setNegativeButton("서버 끄고 종료") { _, _ ->
+                        AdvisorServerService.stop(this@MainActivity, clearLogs = true)
                         finishAndRemoveTask()
                     }
+                    .setPositiveButton("앱만 닫기") { _, _ -> moveTaskToBack(true) }
                     .show()
             }
         })

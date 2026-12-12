@@ -20,6 +20,16 @@ object RuntimeManager {
     private const val RUNTIME_VERSION = "v4"
     private const val PREFS_NAME = "spire_advisor_versions"
 
+    /**
+     * SHA-256 of the runtime-v4 py_runtime.tgz release asset (Python 3.14 + PyTorch 2.15.0 + NumPy 2.5.5,
+     * 88,123,437 bytes). The archive is native code that this app executes, so a download from the pinned
+     * runtime release that does not match is rejected instead of extracted. Update together with
+     * RUNTIME_VERSION whenever a new runtime is published.
+     */
+    private const val RUNTIME_SHA256 = "1ac066865b025666a2080863da5308af5eb1819549c1d2c8d39456c921d26ca3"
+
+    private const val KEY_MANAGED_MODELS = "managed_models"
+
     data class AppUpdateInfo(
         val versionTag: String,
         val apkUrl: String,
@@ -64,9 +74,9 @@ object RuntimeManager {
             fetchLatestReleaseTag("YuuLuo/spire-advisor")
         }.getOrNull()
 
-        val serverRemote = runCatching {
-            fetchLatestCommitSha("YuuLuo/spire-advisor")
-        }.getOrNull()
+        // The server speaks a version-specific protocol with the mod, so it follows the mod release
+        // (the one saved from this app, else the latest) rather than whatever main currently contains.
+        val serverRemote = getLocalModTag(context) ?: modRemote
 
         val modelsLocal = if (installedModels(context).isEmpty()) null else getLocalModelsTag(context)
         val serverLocal = if (serverScript(context).exists()) getLocalServerSha(context) else null
@@ -87,6 +97,12 @@ object RuntimeManager {
     fun serverScript(context: Context): File = File(advisorRoot(context), "server/advisor_server.py")
     fun pythonBin(context: Context): File = File(pyRoot(context), "bin/python3")
 
+    /** Name of the runtime's standard-library folder (for example "python3.14"), found rather than assumed. */
+    fun pythonLibDirName(context: Context): String =
+        File(pyRoot(context), "lib").listFiles { f -> f.isDirectory && f.name.startsWith("python3.") }
+            ?.maxByOrNull { it.name }?.name ?: "python3.14"
+
+
     fun isRuntimeReady(context: Context): Boolean {
         val marker = File(pyRoot(context), ".ready_$RUNTIME_VERSION")
         return marker.isFile && pythonBin(context).exists() && serverScript(context).exists()
@@ -103,7 +119,8 @@ object RuntimeManager {
         val missing = mutableListOf<String>()
         if (!isRuntimeReady(context)) missing.add("Python 런타임")
         if (installedModels(context).isEmpty()) missing.add("AI 모델(.pt)")
-        if (getLocalModTag(context) == null) missing.add("모드(.zip)")
+        // The mod is installed through the launcher, which this app cannot observe (it may have been
+        // installed by other means), so saving the zip from here is not a gate for starting the server.
         if (!serverScript(context).exists() || !vocabDir(context).isDirectory) missing.add("서버 리소스")
         return missing
     }
@@ -132,6 +149,7 @@ object RuntimeManager {
             } else {
                 onProgress("Python + PyTorch 런타임 다운로드 준비 중...")
                 val repo = "tasty-armystew/SpireAdvisorCompanion"
+                var pinnedRuntime = false
                 val rtUrl = run {
                     val dedicatedUrl = "https://github.com/$repo/releases/download/runtime-$RUNTIME_VERSION/py_runtime.tgz"
                     val ok = runCatching {
@@ -148,6 +166,7 @@ object RuntimeManager {
                         }
                     }.getOrDefault(false)
                     if (ok) {
+                        pinnedRuntime = true
                         dedicatedUrl
                     } else {
                         val tag = fetchLatestReleaseTag(repo)
@@ -164,6 +183,14 @@ object RuntimeManager {
                     if (pct - lastReportedPct >= 10 || pct == 100) {
                         lastReportedPct = pct
                         onProgress("Python + PyTorch 런타임 다운로드 중... $pct%")
+                    }
+                }
+                if (pinnedRuntime) {
+                    onProgress("Python + PyTorch 런타임 무결성 확인 중...")
+                    val actual = sha256Of(tmpTgz)
+                    if (!actual.equals(RUNTIME_SHA256, ignoreCase = true)) {
+                        tmpTgz.delete()
+                        error("런타임 파일이 검증된 빌드와 다릅니다 (sha256 ${actual.take(12)}…). 설치를 중단했습니다.")
                     }
                 }
                 onProgress("Python + PyTorch 런타임 압축 해제 중...")
@@ -416,20 +443,110 @@ object RuntimeManager {
                 error("릴리스($tag)에서 모델 파일(.pt)을 찾지 못했습니다.")
             }
 
-            // Replace old .pt models only after new ones are verified in staging
-            models.listFiles { f -> f.name.endsWith(".pt", ignoreCase = true) }?.forEach { it.delete() }
+            // Replace the previous release's models only after the new ones are complete in staging. Models
+            // the user imported or fetched separately (Dread checkpoints, experiments) are left alone.
+            val previouslyManaged = managedModelNames(context)
+            val newNames = mutableSetOf<String>()
+            models.listFiles { f -> f.name.endsWith(".pt", ignoreCase = true) && f.name in previouslyManaged }
+                ?.forEach { it.delete() }
             staging.listFiles { f -> f.isFile && f.name.endsWith(".pt", ignoreCase = true) }?.forEach { staged ->
                 val dest = File(models, staged.name)
                 if (!staged.renameTo(dest)) {
                     staged.copyTo(dest, overwrite = true)
                     staged.delete()
                 }
+                newNames.add(dest.name)
             }
+            prefs(context).edit().putStringSet(KEY_MANAGED_MODELS, newNames).apply()
         } finally {
             staging.deleteRecursively()
         }
         prefs(context).edit().putString("models_tag", tag).apply()
         return count
+    }
+
+    /** Names of the model files installed from a SpireNet release (as opposed to added by the user). */
+    fun managedModelNames(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_MANAGED_MODELS, null)?.toSet() ?: emptySet()
+
+    /**
+     * Copies a model file the user picked (for example a Dread checkpoint downloaded in the browser) into the
+     * app-private models folder, which no file manager can reach.
+     */
+    fun importModel(context: Context, uri: android.net.Uri, displayName: String?): String {
+        val name = File(displayName ?: "imported-${System.currentTimeMillis()}.pt").name
+        require(name.endsWith(".pt", ignoreCase = true)) { "모델 파일(.pt)이 아닙니다: $name" }
+        val models = modelsDir(context).apply { mkdirs() }
+        val tmp = File(models, "$name.part")
+        try {
+            (context.contentResolver.openInputStream(uri) ?: error("파일을 열 수 없습니다")).use { input ->
+                FileOutputStream(tmp).use { output -> input.copyTo(output, 1 shl 16) }
+            }
+            require(tmp.length() > 1024 * 1024) { "파일이 너무 작습니다. 모델 파일이 맞는지 확인해 주세요." }
+            val dest = File(models, name)
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) error("모델 파일을 저장하지 못했습니다")
+        } finally {
+            tmp.delete()
+        }
+        return name
+    }
+
+    fun deleteModel(context: Context, name: String): Boolean {
+        val file = File(modelsDir(context), File(name).name)
+        val deleted = file.isFile && file.delete()
+        if (deleted) {
+            val remaining = managedModelNames(context) - file.name
+            prefs(context).edit().putStringSet(KEY_MANAGED_MODELS, remaining).apply()
+        }
+        return deleted
+    }
+
+    data class ExtraModel(val name: String, val url: String, val tag: String)
+
+    /**
+     * Model checkpoints that upstream attached to SpireAdvisor mod releases instead of a SpireNet release
+     * (this is where the Dread-mode checkpoint lives). Newest release first, one entry per file name.
+     */
+    fun fetchExtraModels(limit: Int = 12): List<ExtraModel> {
+        val out = LinkedHashMap<String, ExtraModel>()
+        for (tag in fetchRepoReleaseTags("YuuLuo/spire-advisor", limit)) {
+            val assets = runCatching { fetchReleaseAssetUrls("YuuLuo/spire-advisor", tag) }.getOrDefault(emptyList())
+            for ((name, url) in assets) {
+                if (name.endsWith(".pt", ignoreCase = true) && name !in out) {
+                    out[name] = ExtraModel(name, url, tag)
+                }
+            }
+        }
+        return out.values.toList()
+    }
+
+    fun downloadExtraModel(context: Context, model: ExtraModel, onProgress: (Int) -> Unit): String {
+        val name = File(model.name).name
+        val models = modelsDir(context).apply { mkdirs() }
+        val tmp = File(models, "$name.part")
+        try {
+            downloadFile(model.url, tmp, onProgress)
+            val dest = File(models, name)
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) error("모델 파일을 저장하지 못했습니다")
+        } finally {
+            tmp.delete()
+        }
+        return name
+    }
+
+    private fun sha256Of(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun selectBestModelZip(zipAssets: List<Pair<String, String>>): Pair<String, String>? {
@@ -527,15 +644,18 @@ object RuntimeManager {
         targetSha: String? = null,
         onProgress: (Int, String) -> Unit
     ) {
-        val label = targetSha ?: "최신"
+        // Default: the release tag of the mod (the one saved from this app, else the latest release), so the
+        // server always matches the mod it talks to. A commit picked by hand is still possible.
+        val releaseTag = if (targetSha == null) {
+            getLocalModTag(context) ?: fetchLatestReleaseTag("YuuLuo/spire-advisor")
+        } else null
+        val label = targetSha ?: releaseTag!!
         onProgress(10, "SpireAdvisor 서버 코드($label) 받는 중...")
-        val resolvedSha = targetSha ?: runCatching {
-            fetchLatestCommitSha("YuuLuo/spire-advisor")
-        }.getOrNull()
+        val resolvedSha = label
         val zipUrl = if (targetSha != null) {
             "https://github.com/YuuLuo/spire-advisor/archive/$targetSha.zip"
         } else {
-            "https://github.com/YuuLuo/spire-advisor/archive/refs/heads/main.zip"
+            "https://github.com/YuuLuo/spire-advisor/archive/refs/tags/$releaseTag.zip"
         }
         val tmpZip = File(context.cacheDir, "spire-advisor-src.zip")
         downloadFile(zipUrl, tmpZip) { pct ->
@@ -568,7 +688,7 @@ object RuntimeManager {
             }
         }
         tmpZip.delete()
-        prefs(context).edit().putString("server_sha", resolvedSha ?: "installed").apply()
+        prefs(context).edit().putString("server_sha", resolvedSha).apply()
     }
 
     fun fetchRepoReleaseTags(repo: String, limit: Int = 15): List<String> {
@@ -782,21 +902,6 @@ object RuntimeManager {
             val a = arr.getJSONObject(i)
             a.getString("name") to a.getString("browser_download_url")
         }
-    }
-
-    private fun fetchLatestCommitSha(repo: String): String {
-        val atom = runCatching { fetchText("https://github.com/$repo/commits/main.atom") }.getOrNull()
-        if (!atom.isNullOrEmpty()) {
-            val match = Regex("""Commit/([0-9a-f]{40})""").find(atom)
-            if (match != null) {
-                return match.groupValues[1].substring(0, 7)
-            }
-        }
-        return fetchJson("https://api.github.com/repos/$repo/commits/main")
-            .optString("sha")
-            .takeIf { it.length >= 7 }
-            ?.substring(0, 7)
-            ?: error("최신 커밋 조회 실패 ($repo)")
     }
 
     private fun fetchText(urlStr: String): String {
