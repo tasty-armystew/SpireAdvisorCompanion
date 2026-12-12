@@ -24,13 +24,13 @@
   ![서버 실행 중 알림](docs/screenshots/server-notification.png)
 * **게임 중 서버 우선순위 보호 (지원 런처 한정)**
   * 지원 런처가 게임 실행 중 이 앱에 연결해, 안드로이드가 메모리 부족 시 AI 서버를 다른 백그라운드 앱보다 먼저 종료하지 않도록 합니다. 현재 [StS2 Launcher Mod Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager) v0.4.3 이상이 지원합니다. 런처가 지원하지 않으면 아무 동작도 하지 않습니다.
-* **업데이트 확인 및 원클릭 다운로드**
-  * **AI 모델 (`.pt`)**: [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet/releases) 최신 릴리스 다운로드 및 업데이트 확인
-    * **`모델 파일 가져오기`**: 직접 받은 `.pt`(예: Dread 체크포인트)를 앱 전용 모델 폴더로 복사
-    * **`추가 모델`**: SpireAdvisor 모드 릴리스에 첨부된 `.pt`를 목록에서 골라 설치
-    * 모델을 업데이트해도 직접 추가한 모델은 삭제되지 않으며, 설치된 모델 목록을 누르면 개별 삭제할 수 있습니다.
-  * **모드 (`.zip`)**: [YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor/releases) 최신 모드 파일을 스마트폰 `Download` 폴더로 저장
-  * **서버 리소스**: 모드 릴리스 태그와 같은 버전의 `server/` 및 `vocab/` 다운로드 및 업데이트 확인 (모드와 서버의 프로토콜 버전이 어긋나지 않도록)
+* **업데이트 확인 및 원클릭 관리**
+  * **SpireAdvisor 모델 (`.pt`)**: [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet/releases) 릴리스 다운로드·업데이트 확인 및 `[버전 선택 ▾]`
+    * **`모델 가져오기`**: 직접 받은 `.pt`(예: Dread 체크포인트)를 앱 전용 모델 폴더로 복사 (동일 종류/직업 충돌 시 `교체 / 유지 / 취소` 선택)
+    * **`모델 관리`**: 설치된 모델 목록 확인, 개별 삭제 및 `기본 모델 다시 받기` 지원 (모델 업데이트 시 직접 추가한 모델은 보존)
+  * **SpireAdvisor 리소스**: [YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor/releases) 릴리스 태그 기준으로 서버 코드(`server/`, `vocab/`) 설치·업데이트 및 `[버전 선택 ▾]`
+    * **`모드 내보내기`**: 현재 리소스 버전에 맞는 `SpireAdvisor-*.zip` 모드를 스마트폰 `Download` 폴더로 저장
+  * **앱 업데이트 확인**: 상단 **`앱 업데이트 확인`** 버튼으로 새 버전 알림 및 앱 내 업데이트 지원
 * **STS2 런처 바로 실행**: [Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher), DroidDeck, [StS2 Launcher Mod Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager) 원클릭 실행
 
 ---
@@ -40,11 +40,11 @@
 1. [Releases](../../releases) 페이지에서 최신 `SpireAdvisor-Companion-*.apk`를 다운로드해 설치합니다.
    * *사이드로딩 오픈소스 앱이며, 앱 내부 폴더(`filesDir`)에서 Python 바이너리를 실행하기 위해 `targetSdk = 28`을 사용하므로 설치 시 **'출처를 알 수 없는 앱 허용'** 또는 Play Protect 확인 안내가 뜰 수 있습니다.*
 2. 앱을 처음 실행하면 상단 알림 권한 팝업이 뜨며(**허용** 권장), 백그라운드에서 Python + PyTorch 런타임을 자동으로 내려받아 준비합니다. (`런타임 준비됨` 표시)
-3. **AI 모델 (.pt) 관리** 카드에서 **`최신 AI 모델 다운로드`**를 눌러 AI 모델을 받습니다.
-4. **SpireAdvisor 모드 & 서버 리소스** 카드에서 **`최신 모드 받기`**와 **`최신 서버 코드 받기`**를 각각 누릅니다.
-   * `Download` 폴더에 저장된 `SpireAdvisor-*.zip` 모드는 `Sts2MobileLauncher`의 MOD 관리에 추가해 주세요.
-5. 런타임 · 모델 · 서버 리소스가 **모두 준비되면** **`[AI 서버 켜기]`** 버튼이 파란색으로 활성화됩니다. (모드는 런처에서 설치하므로 이 앱에서 받지 않았어도 서버를 켤 수 있습니다.)
-6. **`[AI 서버 켜기]`** ➔ **`[STS2 런처 실행]`**을 누르면 게임 내에서 실시간 AI 추천이 작동합니다.
+3. **SpireAdvisor 모델** 카드에서 **`최신 모델 받기`**를 눌러 AI 모델을 받습니다.
+4. **SpireAdvisor 리소스** 카드에서 **`최신 서버 받기`**를 누릅니다.
+   * 런처에 모드를 새로 추가해야 한다면 **`모드 내보내기`**를 눌러 `Download` 폴더에 저장된 `SpireAdvisor-*.zip`을 런처의 모드 관리에 추가해 주세요.
+5. 런타임 · 모델 · 서버 리소스가 **모두 준비되면** **`[AI 서버 켜기]`** 버튼이 파란색으로 활성화됩니다. (외부 런처에서 이미 모드를 설치했다면 모드 내보내기 없이 바로 서버를 켤 수 있습니다.)
+6. **`[AI 서버 켜기]`** ➔ **`[STS2 런처 실행]`**을 누르면 게임 내에서 실시간 AI 추천이 작동합니다. (첫 서버 시작 시 배터리 최적화 예외 안내가 1회 표시됩니다.)
 
 ---
 
