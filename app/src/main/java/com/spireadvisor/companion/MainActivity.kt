@@ -60,7 +60,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDownloadMod: MaterialButton
     private lateinit var btnUpdateServer: MaterialButton
     private lateinit var btnImportModel: MaterialButton
-    private lateinit var btnExtraModels: MaterialButton
 
     private var canUpdateModels = false
     private var canUpdateServer = false
@@ -108,7 +107,6 @@ class MainActivity : AppCompatActivity() {
             btnDownloadMod = findViewById(R.id.btnDownloadMod)
             btnUpdateServer = findViewById(R.id.btnUpdateServer)
             btnImportModel = findViewById(R.id.btnImportModel)
-            btnExtraModels = findViewById(R.id.btnExtraModels)
 
             tvAppVersion.text = "앱 업데이트 확인"
             AdvisorServerService.ensureChannel(this)
@@ -196,22 +194,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshLocalLabels() {
         val models = RuntimeManager.installedModels(this)
+        val mTag = RuntimeManager.getLocalModelsTag(this)
+        tvModelsInfo.visibility = View.GONE
         if (models.isEmpty()) {
-            tvModelsInfo.text = "설치된 모델: 없음"
-            tvModelsInfo.setTextColor(Color.parseColor("#F38BA8"))
+            tvModelsVersion.text = "미설치"
+            tvModelsVersion.setTextColor(Color.parseColor("#F38BA8"))
             canUpdateModels = true
             applyButtonState(btnDownloadModels, "최신 AI 모델 다운로드", "#CBA6F7", "#11111B")
         } else {
-            val names = models.joinToString(", ") { it.name.substringBefore("-") }
-            tvModelsInfo.text = "설치된 모델 (${models.size}개): $names"
-            tvModelsInfo.setTextColor(Color.parseColor("#A6E3A1"))
+            tvModelsVersion.text = if (mTag != null) {
+                "설치됨 ($mTag · ${models.size}개)"
+            } else {
+                "설치됨 (${models.size}개)"
+            }
+            tvModelsVersion.setTextColor(Color.parseColor("#A6ADC8"))
             if (!canUpdateModels) {
                 applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
             }
         }
-        val mTag = RuntimeManager.getLocalModelsTag(this)
-        tvModelsVersion.text = if (mTag != null && models.isNotEmpty()) "설치됨 ($mTag)" else "미설치"
-        tvModelsVersion.setTextColor(Color.parseColor("#A6ADC8"))
 
         val srvSha = RuntimeManager.getLocalServerSha(this)
         val serverInstalled = srvSha != null && RuntimeManager.serverScript(this).exists()
@@ -467,7 +467,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnImportModel.setOnClickListener { pickModelFiles.launch(arrayOf("*/*")) }
-        btnExtraModels.setOnClickListener { openExtraModelsPicker() }
         tvModelManager.setOnClickListener { openModelManager() }
 
         tvModelsHistory.setOnClickListener { openModelsHistoryPicker() }
@@ -499,6 +498,8 @@ class MainActivity : AppCompatActivity() {
             setActionsEnabled(false)
             progressModels.visibility = View.VISIBLE
             progressModels.progress = 0
+            tvModelsInfo.visibility = View.VISIBLE
+            tvModelsInfo.text = "모델 다운로드 준비 중..."
             scope.launch {
                 var finished = false
                 try {
@@ -590,6 +591,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun executeImportPickedModels(namedUris: List<Pair<Uri, String?>>, replaceConflicts: Boolean) {
         setActionsEnabled(false)
+        tvModelsInfo.visibility = View.VISIBLE
         tvModelsInfo.text = "모델 파일 가져오는 중..."
         scope.launch {
             var imported = 0
@@ -609,86 +611,6 @@ class MainActivity : AppCompatActivity() {
             refreshLocalLabels()
             if (imported > 0) {
                 Toast.makeText(this@MainActivity, "모델 ${imported}개를 가져왔습니다. 서버는 실행 중에도 새 모델을 인식합니다.", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    /** Checkpoints upstream attached to mod releases rather than a SpireNet release (Dread mode lives here). */
-    private fun openExtraModelsPicker() {
-        Toast.makeText(this, "추가 모델 목록 조회 중...", Toast.LENGTH_SHORT).show()
-        setActionsEnabled(false)
-        scope.launch {
-            try {
-                val installed = RuntimeManager.installedModels(this@MainActivity).map { it.name }.toSet()
-                val extras = withContext(Dispatchers.IO) { RuntimeManager.fetchExtraModels() }
-                if (extras.isEmpty()) {
-                    Toast.makeText(this@MainActivity, "추가로 받을 수 있는 모델이 없습니다.", Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-                val labels = extras.map { m ->
-                    val mark = if (m.name in installed) " (설치됨)" else ""
-                    "${m.name}$mark · ${m.tag}"
-                }.toTypedArray()
-                if (!isFinishing && !isDestroyed) {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("추가 모델 받기 (Dread 등)")
-                        .setItems(labels) { _, which -> confirmAndDownloadExtraModel(extras[which]) }
-                        .setNegativeButton("닫기", null)
-                        .show()
-                }
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "조회 실패: ${e.message}", Toast.LENGTH_SHORT).show()
-            } finally {
-                setActionsEnabled(true)
-            }
-        }
-    }
-
-    private fun confirmAndDownloadExtraModel(model: RuntimeManager.ExtraModel) {
-        val conflicts = RuntimeManager.findConflictingModels(this, model.name)
-        if (conflicts.isEmpty() || isFinishing || isDestroyed) {
-            downloadExtraModel(model, replaceConflicts = false)
-            return
-        }
-        val listText = conflicts.joinToString("\n") { "• ${it.name}" }
-        AlertDialog.Builder(this)
-            .setTitle("기존 모델 교체 확인")
-            .setMessage("이미 같은 종류의 모델이 있습니다:\n$listText\n\n기존 파일을 지우고 ${model.name} (으)로 교체할까요?")
-            .setPositiveButton("교체") { _, _ -> downloadExtraModel(model, replaceConflicts = true) }
-            .setNeutralButton("유지") { _, _ -> downloadExtraModel(model, replaceConflicts = false) }
-            .setNegativeButton("취소", null)
-            .show()
-    }
-
-    private fun downloadExtraModel(model: RuntimeManager.ExtraModel, replaceConflicts: Boolean = false) {
-        setActionsEnabled(false)
-        progressModels.visibility = View.VISIBLE
-        progressModels.progress = 0
-        scope.launch {
-            var finished = false
-            try {
-                val saved = withContext(Dispatchers.IO) {
-                    RuntimeManager.downloadExtraModel(this@MainActivity, model, replaceConflicts) { pct ->
-                        runOnUiThread {
-                            if (!finished) {
-                                progressModels.progress = pct
-                                tvModelsInfo.text = "${model.name} 다운로드 중... $pct%"
-                            }
-                        }
-                    }
-                }
-                finished = true
-                AdvisorServerService.appendLog("추가 모델 설치 완료: $saved (${model.tag})")
-                Toast.makeText(this@MainActivity, "$saved 설치 완료!", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                finished = true
-                AdvisorServerService.appendLog("추가 모델 다운로드 오류: ${e.message}")
-                Toast.makeText(this@MainActivity, "오류: ${e.message}", Toast.LENGTH_LONG).show()
-            } finally {
-                finished = true
-                progressModels.visibility = View.GONE
-                setActionsEnabled(true)
-                refreshLocalLabels()
             }
         }
     }
@@ -818,7 +740,6 @@ class MainActivity : AppCompatActivity() {
         btnDownloadMod.isEnabled = enabled
         btnUpdateServer.isEnabled = enabled
         btnImportModel.isEnabled = enabled
-        btnExtraModels.isEnabled = enabled
         val chipAlpha = if (enabled) 1.0f else 0.45f
         tvModelsHistory.isEnabled = enabled
         tvModelManager.isEnabled = enabled
