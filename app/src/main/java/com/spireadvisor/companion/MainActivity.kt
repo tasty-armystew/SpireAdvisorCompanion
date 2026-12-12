@@ -115,6 +115,7 @@ class MainActivity : AppCompatActivity() {
             setupBackExitHandler()
             if (savedInstanceState == null && !AdvisorServerService.isRunning.value) {
                 AdvisorServerService.resetLogs()
+                AdvisorServerService.clearStaleNotification(this)
             }
             refreshLocalLabels()
             initRuntime()
