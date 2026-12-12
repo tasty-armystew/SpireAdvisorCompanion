@@ -211,6 +211,9 @@ class MainActivity : AppCompatActivity() {
 
         val srvSha = RuntimeManager.getLocalServerSha(this)
         val serverInstalled = srvSha != null && RuntimeManager.serverScript(this).exists()
+        if (!canUpdateServer) {
+            tvModInfo.visibility = View.GONE
+        }
         if (!serverInstalled) {
             tvServerVersion.text = "미설치"
             tvServerVersion.setTextColor(Color.parseColor("#A6ADC8"))
@@ -275,24 +278,29 @@ class MainActivity : AppCompatActivity() {
                         when {
                             status.modelsRemote == null -> {
                                 tvModelsVersion.text = "조회 실패"
+                                tvModelsInfo.visibility = View.GONE
                                 Toast.makeText(this@MainActivity, "모델 버전 조회 실패", Toast.LENGTH_SHORT).show()
                                 applyButtonState(btnDownloadModels, "업데이트 확인", "#45475A", "#CDD6F4")
                             }
                             status.modelsLocal == null || status.modelsUpdateAvailable -> {
                                 canUpdateModels = true
                                 val actionLabel = if (status.modelsLocal == null) "최신 모델 받기" else "모델 업데이트"
-                                tvModelsVersion.text = if (status.modelsLocal == null) {
-                                    "미설치 → ${status.modelsRemote}"
-                                } else {
-                                    "업데이트 가능 (${status.modelsLocal} → ${status.modelsRemote})"
-                                }
+                                tvModelsVersion.text = if (status.modelsLocal == null) "미설치" else "설치됨 (${status.modelsLocal})"
                                 tvModelsVersion.setTextColor(Color.parseColor("#F9E2AF"))
+                                tvModelsInfo.text = if (status.modelsLocal == null) {
+                                    "최신 버전(${status.modelsRemote})을 받을 수 있습니다."
+                                } else {
+                                    "업데이트 가능: ${status.modelsLocal} → ${status.modelsRemote}"
+                                }
+                                tvModelsInfo.setTextColor(Color.parseColor("#F9E2AF"))
+                                tvModelsInfo.visibility = View.VISIBLE
                                 applyButtonState(btnDownloadModels, actionLabel, "#CBA6F7", "#11111B")
                             }
                             else -> {
                                 canUpdateModels = false
                                 tvModelsVersion.text = "최신 (${status.modelsLocal})"
                                 tvModelsVersion.setTextColor(Color.parseColor("#A6E3A1"))
+                                tvModelsInfo.visibility = View.GONE
                                 applyButtonState(btnDownloadModels, "업데이트 확인", "#45475A", "#CDD6F4")
                                 Toast.makeText(this@MainActivity, "AI 모델이 이미 최신입니다 (${status.modelsLocal})", Toast.LENGTH_SHORT).show()
                             }
@@ -302,24 +310,29 @@ class MainActivity : AppCompatActivity() {
                         when {
                             status.serverRemote == null -> {
                                 tvServerVersion.text = "조회 실패"
+                                tvModInfo.visibility = View.GONE
                                 Toast.makeText(this@MainActivity, "리소스 버전 조회 실패", Toast.LENGTH_SHORT).show()
                                 applyButtonState(btnUpdateServer, "업데이트 확인", "#45475A", "#CDD6F4")
                             }
                             status.serverLocal == null || status.serverUpdateAvailable -> {
                                 canUpdateServer = true
                                 val actionLabel = if (status.serverLocal == null) "최신 서버 받기" else "서버 업데이트"
-                                tvServerVersion.text = if (status.serverLocal == null) {
-                                    "미설치 → ${status.serverRemote}"
-                                } else {
-                                    "업데이트 가능 (${status.serverLocal} → ${status.serverRemote})"
-                                }
+                                tvServerVersion.text = if (status.serverLocal == null) "미설치" else "설치됨 (${status.serverLocal})"
                                 tvServerVersion.setTextColor(Color.parseColor("#F9E2AF"))
+                                tvModInfo.text = if (status.serverLocal == null) {
+                                    "최신 버전(${status.serverRemote})을 받을 수 있습니다."
+                                } else {
+                                    "업데이트 가능: ${status.serverLocal} → ${status.serverRemote}"
+                                }
+                                tvModInfo.setTextColor(Color.parseColor("#F9E2AF"))
+                                tvModInfo.visibility = View.VISIBLE
                                 applyButtonState(btnUpdateServer, actionLabel, "#94E2D5", "#11111B")
                             }
                             else -> {
                                 canUpdateServer = false
                                 tvServerVersion.text = "최신 (${status.serverLocal})"
                                 tvServerVersion.setTextColor(Color.parseColor("#A6E3A1"))
+                                tvModInfo.visibility = View.GONE
                                 applyButtonState(btnUpdateServer, "업데이트 확인", "#45475A", "#CDD6F4")
                                 Toast.makeText(this@MainActivity, "서버 리소스가 이미 최신입니다 (${status.serverLocal})", Toast.LENGTH_SHORT).show()
                             }
@@ -531,6 +544,9 @@ class MainActivity : AppCompatActivity() {
     private fun performModDownload(targetTag: String?) {
         ensureServerStoppedThen {
             setActionsEnabled(false)
+            tvModInfo.setTextColor(Color.parseColor("#A6ADC8"))
+            tvModInfo.visibility = View.VISIBLE
+            tvModInfo.text = "모드 내보내기 준비 중..."
             scope.launch {
                 var finished = false
                 try {
@@ -542,7 +558,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     finished = true
-                    tvModInfo.text = "Download 폴더에 저장됨: $fileName (STS2 런처에서 추가)"
                     AdvisorServerService.appendLog("모드 내보내기 완료: Download/$fileName")
                     Toast.makeText(this@MainActivity, "Download/$fileName 저장 완료!", Toast.LENGTH_LONG).show()
                     refreshLocalLabels()
@@ -683,6 +698,9 @@ class MainActivity : AppCompatActivity() {
     private fun performServerUpdate(targetTag: String?) {
         ensureServerStoppedThen {
             setActionsEnabled(false)
+            tvModInfo.setTextColor(Color.parseColor("#A6ADC8"))
+            tvModInfo.visibility = View.VISIBLE
+            tvModInfo.text = "서버 리소스 준비 중..."
             scope.launch {
                 var finished = false
                 try {
@@ -697,10 +715,10 @@ class MainActivity : AppCompatActivity() {
                     canUpdateServer = false
                     applyButtonState(btnUpdateServer, "업데이트 확인", "#45475A", "#CDD6F4")
                     val installedLabel = RuntimeManager.getLocalServerSha(this@MainActivity) ?: (targetTag ?: "최신")
-                    tvModInfo.text = "서버 리소스 반영 완료! ($installedLabel)"
                     AdvisorServerService.appendLog("SpireAdvisor 서버 리소스 반영 완료! ($installedLabel)")
                     Toast.makeText(this@MainActivity, "서버 리소스 업데이트 완료!", Toast.LENGTH_SHORT).show()
                     refreshLocalLabels()
+                    tvModInfo.visibility = View.GONE
                 } catch (e: Exception) {
                     finished = true
                     AdvisorServerService.appendLog("서버 업데이트 오류: ${e.message}")
@@ -728,7 +746,7 @@ class MainActivity : AppCompatActivity() {
                 val labels = tags.map { t -> if (t == current) "$t (현재)" else t }.toTypedArray()
                 if (!isFinishing && !isDestroyed) {
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle("모델 버전 선택")
+                        .setTitle("SpireAdvisor 모델 버전 선택")
                         .setItems(labels) { _, which -> performModelsDownload(tags[which]) }
                         .setNegativeButton("닫기", null)
                         .show()

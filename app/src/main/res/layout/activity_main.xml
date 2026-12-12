@@ -161,7 +161,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:singleLine="true"
-                        android:text="모델"
+                        android:text="SpireAdvisor 모델"
                         android:textColor="#CDD6F4"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -320,9 +320,10 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="모드 내보내기는 Download 폴더로 저장됩니다."
-                    android:textColor="#7F849C"
-                    android:textSize="11sp" />
+                    android:text=""
+                    android:textColor="#A6ADC8"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
