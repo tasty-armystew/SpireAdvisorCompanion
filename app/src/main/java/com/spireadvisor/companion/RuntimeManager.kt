@@ -472,7 +472,30 @@ object RuntimeManager {
      * Copies a model file the user picked (for example a Dread checkpoint downloaded in the browser) into the
      * app-private models folder, which no file manager can reach.
      */
-    fun importModel(context: Context, uri: android.net.Uri, displayName: String?): String {
+    fun findConflictingModels(context: Context, newFileName: String): List<File> {
+        val newName = File(newFileName).name
+        val isDread = newName.contains("dread", ignoreCase = true)
+        val role = if (newName.contains('-')) newName.substringBefore('-').uppercase() else ""
+        return installedModels(context).filter { existing ->
+            if (existing.name == newName) return@filter false
+            val fDread = existing.name.contains("dread", ignoreCase = true)
+            val fRole = if (existing.name.contains('-')) existing.name.substringBefore('-').uppercase() else ""
+            if (isDread && fDread) {
+                role.isEmpty() || fRole.isEmpty() || role == fRole
+            } else if (!isDread && !fDread) {
+                role.isNotEmpty() && role == fRole
+            } else {
+                false
+            }
+        }
+    }
+
+    fun importModel(
+        context: Context,
+        uri: android.net.Uri,
+        displayName: String?,
+        replaceConflicts: Boolean = false
+    ): String {
         val name = File(displayName ?: "imported-${System.currentTimeMillis()}.pt").name
         require(name.endsWith(".pt", ignoreCase = true)) { "모델 파일(.pt)이 아닙니다: $name" }
         val models = modelsDir(context).apply { mkdirs() }
@@ -482,6 +505,13 @@ object RuntimeManager {
                 FileOutputStream(tmp).use { output -> input.copyTo(output, 1 shl 16) }
             }
             require(tmp.length() > 1024 * 1024) { "파일이 너무 작습니다. 모델 파일이 맞는지 확인해 주세요." }
+            if (replaceConflicts) {
+                val managed = managedModelNames(context).toMutableSet()
+                findConflictingModels(context, name).forEach { old ->
+                    if (old.delete()) managed.remove(old.name)
+                }
+                prefs(context).edit().putStringSet(KEY_MANAGED_MODELS, managed).apply()
+            }
             val dest = File(models, name)
             if (dest.exists()) dest.delete()
             if (!tmp.renameTo(dest)) error("모델 파일을 저장하지 못했습니다")
@@ -520,12 +550,24 @@ object RuntimeManager {
         return out.values.toList()
     }
 
-    fun downloadExtraModel(context: Context, model: ExtraModel, onProgress: (Int) -> Unit): String {
+    fun downloadExtraModel(
+        context: Context,
+        model: ExtraModel,
+        replaceConflicts: Boolean = false,
+        onProgress: (Int) -> Unit
+    ): String {
         val name = File(model.name).name
         val models = modelsDir(context).apply { mkdirs() }
         val tmp = File(models, "$name.part")
         try {
             downloadFile(model.url, tmp, onProgress)
+            if (replaceConflicts) {
+                val managed = managedModelNames(context).toMutableSet()
+                findConflictingModels(context, name).forEach { old ->
+                    if (old.delete()) managed.remove(old.name)
+                }
+                prefs(context).edit().putStringSet(KEY_MANAGED_MODELS, managed).apply()
+            }
             val dest = File(models, name)
             if (dest.exists()) dest.delete()
             if (!tmp.renameTo(dest)) error("모델 파일을 저장하지 못했습니다")

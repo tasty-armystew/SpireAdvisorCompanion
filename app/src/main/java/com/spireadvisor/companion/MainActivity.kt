@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvServerPrereq: TextView
     private lateinit var tvModelsVersion: TextView
     private lateinit var tvModelsInfo: TextView
+    private lateinit var tvModelManager: TextView
     private lateinit var tvServerVersion: TextView
     private lateinit var tvModelsHistory: TextView
     private lateinit var tvServerHistory: TextView
@@ -91,6 +92,7 @@ class MainActivity : AppCompatActivity() {
             tvServerPrereq = findViewById(R.id.tvServerPrereq)
             tvModelsVersion = findViewById(R.id.tvModelsVersion)
             tvModelsInfo = findViewById(R.id.tvModelsInfo)
+            tvModelManager = findViewById(R.id.tvModelManager)
             tvServerVersion = findViewById(R.id.tvServerVersion)
             tvModelsHistory = findViewById(R.id.tvModelsHistory)
             tvServerHistory = findViewById(R.id.tvServerHistory)
@@ -442,7 +444,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnDownloadMod.setOnClickListener {
-            performModDownload(null)
+            val tagHint = RuntimeManager.getLocalServerSha(this)?.takeIf { it.startsWith("v") }
+            val msg = if (tagHint != null) {
+                "SpireAdvisor ($tagHint) 모드(.zip) 파일을 스마트폰 Download 폴더로 저장할까요?"
+            } else {
+                "최신 SpireAdvisor 모드(.zip) 파일을 스마트폰 Download 폴더로 저장할까요?"
+            }
+            AlertDialog.Builder(this)
+                .setTitle("모드(.zip) 내보내기")
+                .setMessage(msg)
+                .setPositiveButton("확인") { _, _ -> performModDownload(null) }
+                .setNegativeButton("취소", null)
+                .show()
         }
 
         btnUpdateServer.setOnClickListener {
@@ -455,7 +468,7 @@ class MainActivity : AppCompatActivity() {
 
         btnImportModel.setOnClickListener { pickModelFiles.launch(arrayOf("*/*")) }
         btnExtraModels.setOnClickListener { openExtraModelsPicker() }
-        tvModelsInfo.setOnClickListener { openModelManager() }
+        tvModelManager.setOnClickListener { openModelManager() }
 
         tvModelsHistory.setOnClickListener { openModelsHistoryPicker() }
         tvServerHistory.setOnClickListener { openServerHistoryPicker() }
@@ -555,15 +568,35 @@ class MainActivity : AppCompatActivity() {
     }.getOrNull()
 
     private fun importPickedModels(uris: List<Uri>) {
+        val namedUris = uris.map { it to displayNameOf(it) }
+        val conflicts = namedUris.mapNotNull { it.second }
+            .flatMap { RuntimeManager.findConflictingModels(this, it) }
+            .distinctBy { it.name }
+
+        if (conflicts.isEmpty() || isFinishing || isDestroyed) {
+            executeImportPickedModels(namedUris, replaceConflicts = false)
+            return
+        }
+
+        val listText = conflicts.joinToString("\n") { "• ${it.name}" }
+        AlertDialog.Builder(this)
+            .setTitle("기존 모델 교체 확인")
+            .setMessage("이미 같은 종류의 모델이 있습니다:\n$listText\n\n기존 파일을 지우고 새 파일로 교체할까요?")
+            .setPositiveButton("교체") { _, _ -> executeImportPickedModels(namedUris, replaceConflicts = true) }
+            .setNeutralButton("유지") { _, _ -> executeImportPickedModels(namedUris, replaceConflicts = false) }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
+    private fun executeImportPickedModels(namedUris: List<Pair<Uri, String?>>, replaceConflicts: Boolean) {
         setActionsEnabled(false)
         tvModelsInfo.text = "모델 파일 가져오는 중..."
         scope.launch {
             var imported = 0
-            for (uri in uris) {
-                val name = displayNameOf(uri)
+            for ((uri, name) in namedUris) {
                 try {
                     val saved = withContext(Dispatchers.IO) {
-                        RuntimeManager.importModel(this@MainActivity, uri, name)
+                        RuntimeManager.importModel(this@MainActivity, uri, name, replaceConflicts)
                     }
                     imported++
                     AdvisorServerService.appendLog("모델 가져오기 완료: $saved")
@@ -599,7 +632,7 @@ class MainActivity : AppCompatActivity() {
                 if (!isFinishing && !isDestroyed) {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("추가 모델 받기 (Dread 등)")
-                        .setItems(labels) { _, which -> downloadExtraModel(extras[which]) }
+                        .setItems(labels) { _, which -> confirmAndDownloadExtraModel(extras[which]) }
                         .setNegativeButton("닫기", null)
                         .show()
                 }
@@ -611,7 +644,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun downloadExtraModel(model: RuntimeManager.ExtraModel) {
+    private fun confirmAndDownloadExtraModel(model: RuntimeManager.ExtraModel) {
+        val conflicts = RuntimeManager.findConflictingModels(this, model.name)
+        if (conflicts.isEmpty() || isFinishing || isDestroyed) {
+            downloadExtraModel(model, replaceConflicts = false)
+            return
+        }
+        val listText = conflicts.joinToString("\n") { "• ${it.name}" }
+        AlertDialog.Builder(this)
+            .setTitle("기존 모델 교체 확인")
+            .setMessage("이미 같은 종류의 모델이 있습니다:\n$listText\n\n기존 파일을 지우고 ${model.name} (으)로 교체할까요?")
+            .setPositiveButton("교체") { _, _ -> downloadExtraModel(model, replaceConflicts = true) }
+            .setNeutralButton("유지") { _, _ -> downloadExtraModel(model, replaceConflicts = false) }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
+    private fun downloadExtraModel(model: RuntimeManager.ExtraModel, replaceConflicts: Boolean = false) {
         setActionsEnabled(false)
         progressModels.visibility = View.VISIBLE
         progressModels.progress = 0
@@ -619,7 +668,7 @@ class MainActivity : AppCompatActivity() {
             var finished = false
             try {
                 val saved = withContext(Dispatchers.IO) {
-                    RuntimeManager.downloadExtraModel(this@MainActivity, model) { pct ->
+                    RuntimeManager.downloadExtraModel(this@MainActivity, model, replaceConflicts) { pct ->
                         runOnUiThread {
                             if (!finished) {
                                 progressModels.progress = pct
@@ -647,7 +696,11 @@ class MainActivity : AppCompatActivity() {
     /** Lists every installed model file and lets the user delete one. */
     private fun openModelManager() {
         val models = RuntimeManager.installedModels(this)
-        if (models.isEmpty() || isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed) return
+        if (models.isEmpty()) {
+            Toast.makeText(this, "설치된 모델이 없습니다.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val managed = RuntimeManager.managedModelNames(this)
         val labels = models.map { f ->
             val origin = if (f.name in managed) "릴리스" else "직접 추가"
@@ -768,8 +821,10 @@ class MainActivity : AppCompatActivity() {
         btnExtraModels.isEnabled = enabled
         val chipAlpha = if (enabled) 1.0f else 0.45f
         tvModelsHistory.isEnabled = enabled
+        tvModelManager.isEnabled = enabled
         tvServerHistory.isEnabled = enabled
         tvModelsHistory.alpha = chipAlpha
+        tvModelManager.alpha = chipAlpha
         tvServerHistory.alpha = chipAlpha
     }
 
