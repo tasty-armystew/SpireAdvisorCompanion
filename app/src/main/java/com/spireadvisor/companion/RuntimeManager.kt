@@ -74,9 +74,8 @@ object RuntimeManager {
             fetchLatestReleaseTag("YuuLuo/spire-advisor")
         }.getOrNull()
 
-        // The server speaks a version-specific protocol with the mod, so it follows the mod release
-        // (the one saved from this app, else the latest) rather than whatever main currently contains.
-        val serverRemote = getLocalModTag(context) ?: modRemote
+        // Server resources follow the SpireAdvisor release tag directly.
+        val serverRemote = modRemote
 
         val modelsLocal = if (installedModels(context).isEmpty()) null else getLocalModelsTag(context)
         val serverLocal = if (serverScript(context).exists()) getLocalServerSha(context) else null
@@ -604,8 +603,9 @@ object RuntimeManager {
         targetTag: String? = null,
         onProgress: (Int, String) -> Unit
     ): String {
-        onProgress(0, if (targetTag == null) "SpireAdvisor 최신 릴리스 확인 중..." else "SpireAdvisor $targetTag 확인 중...")
-        val tag = targetTag ?: fetchLatestReleaseTag("YuuLuo/spire-advisor")
+        val resolvedTag = targetTag ?: getLocalServerSha(context)?.takeIf { it.startsWith("v") }
+        onProgress(0, if (resolvedTag == null) "SpireAdvisor 최신 릴리스 확인 중..." else "SpireAdvisor $resolvedTag 확인 중...")
+        val tag = resolvedTag ?: fetchLatestReleaseTag("YuuLuo/spire-advisor")
         val assetList = fetchReleaseAssetUrls("YuuLuo/spire-advisor", tag)
         val modPair = assetList.firstOrNull { (name, _) ->
             name.startsWith("SpireAdvisor-") && name.endsWith(".zip")
@@ -641,25 +641,16 @@ object RuntimeManager {
 
     fun updateServerCode(
         context: Context,
-        targetSha: String? = null,
+        targetTag: String? = null,
         onProgress: (Int, String) -> Unit
     ) {
-        // Default: the release tag of the mod (the one saved from this app, else the latest release), so the
-        // server always matches the mod it talks to. A commit picked by hand is still possible.
-        val releaseTag = if (targetSha == null) {
-            getLocalModTag(context) ?: fetchLatestReleaseTag("YuuLuo/spire-advisor")
-        } else null
-        val label = targetSha ?: releaseTag!!
-        onProgress(10, "SpireAdvisor 서버 코드($label) 받는 중...")
-        val resolvedSha = label
-        val zipUrl = if (targetSha != null) {
-            "https://github.com/YuuLuo/spire-advisor/archive/$targetSha.zip"
-        } else {
-            "https://github.com/YuuLuo/spire-advisor/archive/refs/tags/$releaseTag.zip"
-        }
+        val releaseTag = targetTag ?: fetchLatestReleaseTag("YuuLuo/spire-advisor")
+        onProgress(10, "SpireAdvisor 서버 코드($releaseTag) 받는 중...")
+        val resolvedSha = releaseTag
+        val zipUrl = "https://github.com/YuuLuo/spire-advisor/archive/refs/tags/$releaseTag.zip"
         val tmpZip = File(context.cacheDir, "spire-advisor-src.zip")
         downloadFile(zipUrl, tmpZip) { pct ->
-            onProgress(pct, "서버 소스($label) 다운로드 중... $pct%")
+            onProgress(pct, "서버 소스($releaseTag) 다운로드 중... $pct%")
         }
         onProgress(100, "서버 코드 및 vocab 반영 중...")
         val advDir = advisorRoot(context).apply { mkdirs() }

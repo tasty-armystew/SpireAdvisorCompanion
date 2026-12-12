@@ -271,7 +271,8 @@ class AdvisorServerService : Service() {
                 env["TMPDIR"] = cacheDir.absolutePath
                 env["HOME"] = filesDir.absolutePath
                 env["PYTHONUNBUFFERED"] = "1"
-                env["OMP_NUM_THREADS"] = "4"
+                val ompThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 6)
+                env["OMP_NUM_THREADS"] = ompThreads.toString()
 
                 val proc = pb.start()
                 serverProcess = proc

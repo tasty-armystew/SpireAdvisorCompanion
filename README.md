@@ -46,7 +46,7 @@
 
 ---
 
-## 직접 빌드하기 (Reproducible Build)
+## 직접 빌드하기 (Build from Source)
 
 ```bash
 # 1. 공식 Termux ARM64 패키지 및 PyPI 의존성으로 py_runtime.tgz 조립
