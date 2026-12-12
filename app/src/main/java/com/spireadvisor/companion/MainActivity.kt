@@ -198,18 +198,14 @@ class MainActivity : AppCompatActivity() {
         tvModelsInfo.visibility = View.GONE
         if (models.isEmpty()) {
             tvModelsVersion.text = "미설치"
-            tvModelsVersion.setTextColor(Color.parseColor("#F38BA8"))
+            tvModelsVersion.setTextColor(Color.parseColor("#A6ADC8"))
             canUpdateModels = true
-            applyButtonState(btnDownloadModels, "최신 AI 모델 다운로드", "#CBA6F7", "#11111B")
+            applyButtonState(btnDownloadModels, "최신 모델 받기", "#CBA6F7", "#11111B")
         } else {
-            tvModelsVersion.text = if (mTag != null) {
-                "설치됨 ($mTag · ${models.size}개)"
-            } else {
-                "설치됨 (${models.size}개)"
-            }
+            tvModelsVersion.text = if (mTag != null) "설치됨 ($mTag)" else "설치됨 (${models.size}개)"
             tvModelsVersion.setTextColor(Color.parseColor("#A6ADC8"))
             if (!canUpdateModels) {
-                applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
+                applyButtonState(btnDownloadModels, "모델 업데이트 확인", "#45475A", "#CDD6F4")
             }
         }
 
@@ -219,7 +215,7 @@ class MainActivity : AppCompatActivity() {
             tvServerVersion.text = "미설치"
             tvServerVersion.setTextColor(Color.parseColor("#A6ADC8"))
             canUpdateServer = true
-            applyButtonState(btnUpdateServer, "최신 서버 리소스 받기", "#94E2D5", "#11111B")
+            applyButtonState(btnUpdateServer, "최신 서버 받기", "#94E2D5", "#11111B")
         } else {
             tvServerVersion.text = "설치됨 ($srvSha)"
             tvServerVersion.setTextColor(Color.parseColor("#A6ADC8"))
@@ -227,7 +223,7 @@ class MainActivity : AppCompatActivity() {
                 applyButtonState(btnUpdateServer, "서버 업데이트 확인", "#45475A", "#CDD6F4")
             }
         }
-        applyButtonState(btnDownloadMod, "모드(.zip) 내보내기", "#45475A", "#CDD6F4")
+        applyButtonState(btnDownloadMod, "모드 파일 내보내기", "#45475A", "#CDD6F4")
         updateServerButtonState(AdvisorServerService.isRunning.value)
     }
 
@@ -280,11 +276,11 @@ class MainActivity : AppCompatActivity() {
                             status.modelsRemote == null -> {
                                 tvModelsVersion.text = "조회 실패"
                                 Toast.makeText(this@MainActivity, "모델 버전 조회 실패", Toast.LENGTH_SHORT).show()
-                                applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
+                                applyButtonState(btnDownloadModels, "모델 업데이트 확인", "#45475A", "#CDD6F4")
                             }
                             status.modelsLocal == null || status.modelsUpdateAvailable -> {
                                 canUpdateModels = true
-                                val actionLabel = if (status.modelsLocal == null) "최신 AI 모델 다운로드" else "모델 업데이트"
+                                val actionLabel = if (status.modelsLocal == null) "최신 모델 받기" else "모델 업데이트"
                                 tvModelsVersion.text = if (status.modelsLocal == null) {
                                     "미설치 → ${status.modelsRemote}"
                                 } else {
@@ -297,7 +293,7 @@ class MainActivity : AppCompatActivity() {
                                 canUpdateModels = false
                                 tvModelsVersion.text = "최신 (${status.modelsLocal})"
                                 tvModelsVersion.setTextColor(Color.parseColor("#A6E3A1"))
-                                applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
+                                applyButtonState(btnDownloadModels, "모델 업데이트 확인", "#45475A", "#CDD6F4")
                                 Toast.makeText(this@MainActivity, "AI 모델이 이미 최신입니다 (${status.modelsLocal})", Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -311,7 +307,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             status.serverLocal == null || status.serverUpdateAvailable -> {
                                 canUpdateServer = true
-                                val actionLabel = if (status.serverLocal == null) "최신 서버 리소스 받기" else "서버 리소스 업데이트"
+                                val actionLabel = if (status.serverLocal == null) "최신 서버 받기" else "서버 업데이트"
                                 tvServerVersion.text = if (status.serverLocal == null) {
                                     "미설치 → ${status.serverRemote}"
                                 } else {
@@ -451,7 +447,7 @@ class MainActivity : AppCompatActivity() {
                 "최신 SpireAdvisor 모드(.zip) 파일을 스마트폰 Download 폴더로 저장할까요?"
             }
             AlertDialog.Builder(this)
-                .setTitle("모드(.zip) 내보내기")
+                .setTitle("모드 파일 내보내기")
                 .setMessage(msg)
                 .setPositiveButton("확인") { _, _ -> performModDownload(null) }
                 .setNegativeButton("취소", null)
@@ -515,7 +511,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     finished = true
                     canUpdateModels = false
-                    applyButtonState(btnDownloadModels, "업데이트 여부 확인", "#45475A", "#CDD6F4")
+                    applyButtonState(btnDownloadModels, "모델 업데이트 확인", "#45475A", "#CDD6F4")
                     AdvisorServerService.appendLog("AI 모델 ${count}개 설치 완료! (${targetTag ?: "최신"})")
                     Toast.makeText(this@MainActivity, "모델 ${count}개 다운로드 완료!", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
@@ -698,7 +694,7 @@ class MainActivity : AppCompatActivity() {
                 val labels = tags.map { t -> if (t == current) "$t (현재)" else t }.toTypedArray()
                 if (!isFinishing && !isDestroyed) {
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle("AI 모델 버전 선택")
+                        .setTitle("모델 버전 선택")
                         .setItems(labels) { _, which -> performModelsDownload(tags[which]) }
                         .setNegativeButton("닫기", null)
                         .show()

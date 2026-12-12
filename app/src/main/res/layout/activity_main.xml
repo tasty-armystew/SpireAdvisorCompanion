@@ -161,20 +161,20 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:singleLine="true"
-                        android:text="SpireAdvisor AI모델"
+                        android:text="모델"
                         android:textColor="#CDD6F4"
-                        android:textSize="15sp"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvModelManager"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="6dp"
                         android:background="@drawable/bg_chip_button"
                         android:clickable="true"
                         android:focusable="true"
-                        android:paddingHorizontal="8dp"
+                        android:paddingHorizontal="7dp"
                         android:paddingVertical="3dp"
                         android:text="모델 관리"
                         android:textColor="#89B4FA"
@@ -187,13 +187,23 @@
                         android:layout_weight="1" />
 
                     <TextView
+                        android:id="@+id/tvModelsVersion"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:text="미설치"
+                        android:textColor="#A6ADC8"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
                         android:id="@+id/tvModelsHistory"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_chip_button"
                         android:clickable="true"
                         android:focusable="true"
-                        android:paddingHorizontal="8dp"
+                        android:paddingHorizontal="7dp"
                         android:paddingVertical="3dp"
                         android:text="버전 선택 ▾"
                         android:textColor="#89B4FA"
@@ -202,20 +212,10 @@
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/tvModelsVersion"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="미설치"
-                    android:textColor="#A6ADC8"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
                     android:id="@+id/tvModelsInfo"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="6dp"
                     android:text=""
                     android:textColor="#A6ADC8"
                     android:textSize="12sp"
@@ -242,7 +242,7 @@
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:backgroundTint="#45475A"
-                        android:text="업데이트 여부 확인"
+                        android:text="모델 업데이트 확인"
                         android:textColor="#CDD6F4"
                         android:textStyle="bold" />
 
@@ -287,17 +287,17 @@
                         android:layout_weight="1"
                         android:text="SpireAdvisor 리소스"
                         android:textColor="#CDD6F4"
-                        android:textSize="15sp"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvServerVersion"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
+                        android:layout_marginEnd="6dp"
                         android:text="미설치"
                         android:textColor="#A6ADC8"
-                        android:textSize="12sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -307,7 +307,7 @@
                         android:background="@drawable/bg_chip_button"
                         android:clickable="true"
                         android:focusable="true"
-                        android:paddingHorizontal="8dp"
+                        android:paddingHorizontal="7dp"
                         android:paddingVertical="3dp"
                         android:text="버전 선택 ▾"
                         android:textColor="#89B4FA"
@@ -320,7 +320,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="모드(.zip) 내보내기는 Download 폴더로 저장됩니다."
+                    android:text="모드 파일 내보내기는 Download 폴더로 저장됩니다."
                     android:textColor="#7F849C"
                     android:textSize="11sp" />
 
@@ -347,7 +347,7 @@
                         android:layout_height="46dp"
                         android:layout_weight="1"
                         android:backgroundTint="#45475A"
-                        android:text="모드(.zip) 내보내기"
+                        android:text="모드 파일 내보내기"
                         android:textColor="#CDD6F4"
                         android:textStyle="bold" />
                 </LinearLayout>
