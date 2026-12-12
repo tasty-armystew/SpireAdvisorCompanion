@@ -17,11 +17,19 @@
 * **원터치 AI 서버 제어 (`ForegroundService`)**
   * 버튼 하나로 `127.0.0.1:47800` AI 추론 서버를 백그라운드에 띄우고 상단바 알림으로 상태를 유지합니다.
   * 실시간 서버 로그 뷰어를 통해 동작 상태를 바로 확인할 수 있습니다.
+* **상시 서버 알림 (서버가 살아 있는지 한눈에)**
+  * 서버가 실행되는 동안 알림이 항상 표시되며, 실행 시간과 모델 수를 보여 주고 알림의 **`서버 끄기`** 로 바로 종료할 수 있습니다. 알림을 밀어서 지워도 다시 나타납니다.
+  * 앱을 최근 앱 목록에서 닫아도 서버는 계속 실행됩니다. 서버가 스스로 종료되면 알림이 **`AI 서버가 꺼졌습니다`** 로 바뀌고 **`다시 시작`** 버튼이 붙습니다.
+
+  ![서버 실행 중 알림](docs/screenshots/server-notification.png)
 * **업데이트 확인 및 원클릭 다운로드**
   * **AI 모델 (`.pt`)**: [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet/releases) 최신 릴리스 다운로드 및 업데이트 확인
+    * **`모델 파일 가져오기`**: 직접 받은 `.pt`(예: Dread 체크포인트)를 앱 전용 모델 폴더로 복사
+    * **`추가 모델`**: SpireAdvisor 모드 릴리스에 첨부된 `.pt`를 목록에서 골라 설치
+    * 모델을 업데이트해도 직접 추가한 모델은 삭제되지 않으며, 설치된 모델 목록을 누르면 개별 삭제할 수 있습니다.
   * **모드 (`.zip`)**: [YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor/releases) 최신 모드 파일을 스마트폰 `Download` 폴더로 저장
-  * **서버 리소스**: `server/` 및 `vocab/` 최신 코드 다운로드 및 업데이트 확인
-* **STS2 런처 바로 실행**: [Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) (또는 DroidDeck) 원클릭 실행
+  * **서버 리소스**: 모드 릴리스 태그와 같은 버전의 `server/` 및 `vocab/` 다운로드 및 업데이트 확인 (모드와 서버의 프로토콜 버전이 어긋나지 않도록)
+* **STS2 런처 바로 실행**: [Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher), DroidDeck, [StS2 Launcher Mod Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager) 원클릭 실행
 
 ---
 
@@ -33,7 +41,7 @@
 3. **AI 모델 (.pt) 관리** 카드에서 **`최신 AI 모델 다운로드`**를 눌러 AI 모델을 받습니다.
 4. **SpireAdvisor 모드 & 서버 리소스** 카드에서 **`최신 모드 받기`**와 **`최신 서버 코드 받기`**를 각각 누릅니다.
    * `Download` 폴더에 저장된 `SpireAdvisor-*.zip` 모드는 `Sts2MobileLauncher`의 MOD 관리에 추가해 주세요.
-5. 런타임 · 모델 · 모드 · 서버 리소스 **4가지가 모두 준비되면** **`[AI 서버 켜기]`** 버튼이 파란색으로 활성화됩니다.
+5. 런타임 · 모델 · 서버 리소스가 **모두 준비되면** **`[AI 서버 켜기]`** 버튼이 파란색으로 활성화됩니다. (모드는 런처에서 설치하므로 이 앱에서 받지 않았어도 서버를 켤 수 있습니다.)
 6. **`[AI 서버 켜기]`** ➔ **`[STS2 런처 실행]`**을 누르면 게임 내에서 실시간 AI 추천이 작동합니다.
 
 ---

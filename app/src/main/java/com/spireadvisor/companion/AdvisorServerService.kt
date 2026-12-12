@@ -11,29 +11,57 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Runs the Python inference server as a foreground service.
+ *
+ * Mobile fork behaviour (modelled on always-on helper apps such as Shizuku):
+ *  - While the server process is alive a persistent notification shows its state (starting / running with
+ *    uptime) and carries a "stop server" action. If the notification is swiped away it is posted again.
+ *  - The server keeps running when the app is swiped out of the recent-apps list; it stops only from the
+ *    notification action, the in-app button, or when the process is killed.
+ *  - If the server process dies on its own, the notification turns into a "server stopped" alert with the
+ *    exit code and a "restart" action, so a dead server is never mistaken for a live one.
+ */
 class AdvisorServerService : Service() {
+
+    enum class ServerState { STOPPED, STARTING, READY, DEAD }
 
     companion object {
         const val ACTION_START = "com.spireadvisor.companion.START"
         const val ACTION_STOP = "com.spireadvisor.companion.STOP"
         const val ACTION_STOP_CLEAR = "com.spireadvisor.companion.STOP_CLEAR"
         const val ACTION_REFRESH_NOTIF = "com.spireadvisor.companion.REFRESH_NOTIF"
+        const val SERVER_HOST = "127.0.0.1"
+        const val SERVER_PORT = 47800
         private const val CHANNEL_ID = "spire_advisor_server"
+        private const val ALERT_CHANNEL_ID = "spire_advisor_server_alert"
         private const val NOTIF_ID = 47800
 
+        private val _state = MutableStateFlow(ServerState.STOPPED)
+        val state: StateFlow<ServerState> = _state
+
+        /** True while the server process exists (starting or serving). */
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning
 
         private val _logLines = MutableStateFlow(listOf("서버 대기 중...\n"))
         val logLines: StateFlow<List<String>> = _logLines
+
+        private fun setState(newState: ServerState) {
+            _state.value = newState
+            _isRunning.value = newState == ServerState.STARTING || newState == ServerState.READY
+        }
 
         fun appendLog(msg: String) {
             val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
@@ -80,18 +108,41 @@ class AdvisorServerService : Service() {
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val nm = context.getSystemService(NotificationManager::class.java)
-                val ch = NotificationChannel(
-                    CHANNEL_ID,
-                    "SpireAdvisor AI 서버",
-                    NotificationManager.IMPORTANCE_LOW
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID,
+                        "AI 서버 상태 (실행 중 상시 표시)",
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        description = "AI 추론 서버가 실행되는 동안 항상 표시되며, 여기서 서버를 끌 수 있습니다."
+                        setShowBadge(false)
+                    }
                 )
-                nm.createNotificationChannel(ch)
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        ALERT_CHANNEL_ID,
+                        "AI 서버 비정상 종료 알림",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description = "AI 추론 서버가 스스로 꺼졌을 때 알려 줍니다."
+                    }
+                )
             }
         }
     }
 
     private var serverProcess: Process? = null
     private var readerThread: Thread? = null
+
+    /** Set when the stop came from the user, so the exit is not reported as a crash. */
+    @Volatile
+    private var stopRequested = false
+
+    @Volatile
+    private var readyAtMs = 0L
+
+    @Volatile
+    private var modelCount = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -103,36 +154,40 @@ class AdvisorServerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP, ACTION_STOP_CLEAR -> {
-                val clear = intent?.action == ACTION_STOP_CLEAR
+                val clear = intent.action == ACTION_STOP_CLEAR
+                val wasRunning = serverProcess != null
                 stopServer()
-                stopSelf()
+                if (!wasRunning) {
+                    // Nothing to wait for: also clears a leftover "server stopped" alert.
+                    setState(ServerState.STOPPED)
+                    removeNotification()
+                    stopSelf()
+                }
                 if (clear) {
                     resetLogs()
                 }
                 return START_NOT_STICKY
             }
             ACTION_REFRESH_NOTIF -> {
-                startForegroundCompat()
-                val nm = getSystemService(NotificationManager::class.java)
-                nm.notify(NOTIF_ID, buildNotification("AI 추론 서버 실행 중 (127.0.0.1:47800)"))
+                if (_isRunning.value) {
+                    startForegroundCompat(buildStatusNotification())
+                } else if (serverProcess == null) {
+                    stopSelf()
+                }
             }
+            // A null intent means the system re-created the service after killing the app process.
             ACTION_START, null -> {
-                startForegroundCompat()
+                startForegroundCompat(buildStatusNotification(starting = true))
                 startServer()
             }
         }
-        return START_NOT_STICKY
+        // Sticky: if the system kills the app under memory pressure, bring the server back.
+        return START_STICKY
     }
 
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        stopServer()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-        super.onTaskRemoved(rootIntent)
-    }
+    // No onTaskRemoved override on purpose: swiping the app out of recents must not stop the server.
 
-    private fun startForegroundCompat() {
-        val notif = buildNotification("AI 추론 서버 실행 중 (127.0.0.1:47800)")
+    private fun startForegroundCompat(notif: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -140,12 +195,27 @@ class AdvisorServerService : Service() {
         }
     }
 
+    private fun postStatus() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(NOTIF_ID, buildStatusNotification())
+    }
+
+    private fun removeNotification() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+    }
+
     private fun startServer() {
-        if (serverProcess != null) {
+        if (serverProcess != null || _state.value == ServerState.STARTING) {
             appendLog("이미 서버가 실행 중입니다.")
             return
         }
+        stopRequested = false
+        readyAtMs = 0L
+        setState(ServerState.STARTING)
         Thread {
+            var exitCode: Int? = null
+            var failure: String? = null
             try {
                 if (!RuntimeManager.isRuntimeReady(this)) {
                     RuntimeManager.ensureExtracted(this) { msg -> appendLog(msg) }
@@ -160,16 +230,22 @@ class AdvisorServerService : Service() {
                 val modelsDir = RuntimeManager.modelsDir(this)
                 val vocabDir = RuntimeManager.vocabDir(this)
 
-                if (!pythonBin.exists()) {
-                    appendLog("오류: Python 실행 파일이 없습니다 (${pythonBin.absolutePath})")
-                    stopSelf()
+                if (!pythonBin.exists() || !script.exists()) {
+                    failure = "Python 런타임 또는 서버 리소스가 없습니다"
+                    appendLog("오류: $failure (${pythonBin.absolutePath})")
                     return@Thread
                 }
 
                 val models = RuntimeManager.installedModels(this)
+                modelCount = models.size
                 appendLog("서버 시작 중... (설치된 모델 ${models.size}개)")
                 if (models.isEmpty()) {
                     appendLog("경고: models 폴더에 .pt 파일이 없습니다. 먼저 [최신 AI 모델 다운로드]를 눌러주세요.")
+                }
+
+                waitForPortFree()
+                if (stopRequested) {
+                    return@Thread
                 }
 
                 val pb = ProcessBuilder(
@@ -177,17 +253,21 @@ class AdvisorServerService : Service() {
                     script.absolutePath,
                     "--models-dir", modelsDir.absolutePath,
                     "--vocab-dir", vocabDir.absolutePath,
-                    "--port", "47800",
-                    "--host", "127.0.0.1"
+                    "--port", SERVER_PORT.toString(),
+                    "--host", SERVER_HOST,
+                    // The server exits by itself if this app process disappears, so it can never be orphaned
+                    // holding the port without a notification.
+                    "--parent-pid", android.os.Process.myPid().toString()
                 )
                 pb.directory(advRoot)
                 pb.redirectErrorStream(true)
 
                 val env = pb.environment()
                 val libDir = "${pyRoot.absolutePath}/lib"
+                val pyLib = "$libDir/${RuntimeManager.pythonLibDirName(this)}"
                 env["LD_LIBRARY_PATH"] = libDir
                 env["PYTHONHOME"] = pyRoot.absolutePath
-                env["PYTHONPATH"] = "$libDir/python3.14:$libDir/python3.14/site-packages:${advRoot.absolutePath}/server"
+                env["PYTHONPATH"] = "$pyLib:$pyLib/site-packages:${advRoot.absolutePath}/server"
                 env["TMPDIR"] = cacheDir.absolutePath
                 env["HOME"] = filesDir.absolutePath
                 env["PYTHONUNBUFFERED"] = "1"
@@ -195,24 +275,42 @@ class AdvisorServerService : Service() {
 
                 val proc = pb.start()
                 serverProcess = proc
-                _isRunning.value = true
-                val nm = getSystemService(NotificationManager::class.java)
-                nm.notify(NOTIF_ID, buildNotification("AI 추론 서버 실행 중 (127.0.0.1:47800)"))
+                if (stopRequested) {
+                    // Stop arrived while the process was being created.
+                    proc.destroy()
+                }
+                postStatus()
 
                 val reader = BufferedReader(InputStreamReader(proc.inputStream))
                 var line: String?
                 while (reader.readLine().also { line = it } != null) {
-                    line?.let { appendLog(it) }
+                    val text = line ?: continue
+                    appendLog(text)
+                    if (readyAtMs == 0L && text.contains("listening on")) {
+                        readyAtMs = System.currentTimeMillis()
+                        setState(ServerState.READY)
+                        postStatus()
+                    }
                 }
 
-                val exitCode = proc.waitFor()
+                exitCode = proc.waitFor()
                 appendLog("서버 종료됨 (exit code: $exitCode)")
             } catch (e: Exception) {
-                appendLog("서버 실행 오류: ${e.message}")
+                failure = e.message ?: e.javaClass.simpleName
+                appendLog("서버 실행 오류: $failure")
             } finally {
                 serverProcess = null
-                _isRunning.value = false
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                if (stopRequested) {
+                    setState(ServerState.STOPPED)
+                    removeNotification()
+                } else {
+                    // Died without being asked to: keep a visible record instead of silently vanishing.
+                    setState(ServerState.DEAD)
+                    val reason = failure ?: "exit code ${exitCode ?: "?"}"
+                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
+                    getSystemService(NotificationManager::class.java)
+                        .notify(NOTIF_ID, buildDeadNotification(reason))
+                }
                 stopSelf()
             }
         }.also {
@@ -221,43 +319,99 @@ class AdvisorServerService : Service() {
         }
     }
 
+    /**
+     * After the app process was killed and restarted, the previous server may still be shutting down.
+     * Give it a moment to release the port instead of failing to bind.
+     */
+    private fun waitForPortFree() {
+        repeat(10) {
+            val busy = runCatching {
+                Socket().use { s -> s.connect(InetSocketAddress(SERVER_HOST, SERVER_PORT), 300) }
+                true
+            }.getOrDefault(false)
+            if (!busy || stopRequested) return
+            if (it == 0) appendLog("포트 $SERVER_PORT 사용 중 — 이전 서버가 정리되기를 기다립니다...")
+            Thread.sleep(500)
+        }
+    }
+
     private fun stopServer() {
         appendLog("AI 서버 종료 요청...")
+        stopRequested = true
         serverProcess?.let { proc ->
             proc.destroy()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && proc.isAlive) {
                 proc.destroyForcibly()
             }
         }
-        serverProcess = null
-        _isRunning.value = false
     }
 
     override fun onDestroy() {
-        stopServer()
+        if (serverProcess != null) {
+            stopServer()
+        }
         super.onDestroy()
     }
 
-    private fun buildNotification(content: String): Notification {
-        val openIntent = Intent(this, MainActivity::class.java)
-        val openPending = PendingIntent.getActivity(
-            this, 0, openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
+        this, 0, Intent(this, MainActivity::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
 
-        val stopIntent = Intent(this, AdvisorServerService::class.java).setAction(ACTION_STOP)
-        val stopPending = PendingIntent.getService(
-            this, 1, stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("SpireAdvisor 도우미")
-            .setContentText(content)
-            .setContentIntent(openPending)
-            .setOngoing(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "서버 끄기", stopPending)
-            .build()
+    private fun serviceIntent(action: String, requestCode: Int, foreground: Boolean = false): PendingIntent {
+        val intent = Intent(this, AdvisorServerService::class.java).setAction(action)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return if (foreground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(this, requestCode, intent, flags)
+        } else {
+            PendingIntent.getService(this, requestCode, intent, flags)
+        }
     }
+
+    /** Persistent notification shown for as long as the server process exists. */
+    private fun buildStatusNotification(starting: Boolean = false): Notification {
+        val ready = !starting && readyAtMs > 0L
+        val title = if (ready) "AI 서버 실행 중" else "AI 서버 시작 중…"
+        val text = if (ready) {
+            "$SERVER_HOST:$SERVER_PORT · 모델 ${modelCount}개 · 게임에서 사용 가능"
+        } else {
+            "모델을 불러오는 중입니다. 잠시만 기다려 주세요."
+        }
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openAppIntent())
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            // Newer Android versions let the user swipe away even an ongoing notification; post it again.
+            .setDeleteIntent(serviceIntent(ACTION_REFRESH_NOTIF, 2))
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "서버 끄기", serviceIntent(ACTION_STOP, 1))
+        if (ready) {
+            // Uptime counter: a frozen or missing timer is an immediate sign that something is wrong.
+            builder.setWhen(readyAtMs).setShowWhen(true).setUsesChronometer(true)
+        } else {
+            builder.setShowWhen(false)
+        }
+        return builder.build()
+    }
+
+    /** One-shot alert left behind when the server exits without a stop request. */
+    private fun buildDeadNotification(reason: String): Notification =
+        NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle("AI 서버가 꺼졌습니다")
+            .setContentText("비정상 종료 ($reason) · 눌러서 로그 확인")
+            .setContentIntent(openAppIntent())
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .addAction(
+                android.R.drawable.ic_menu_rotate,
+                "다시 시작",
+                serviceIntent(ACTION_START, 3, foreground = true)
+            )
+            .build()
 }
