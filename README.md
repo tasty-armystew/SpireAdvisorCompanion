@@ -31,7 +31,7 @@
   * **SpireAdvisor 리소스**: [YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor/releases) 릴리스 태그 기준으로 서버 코드(`server/`, `vocab/`) 설치·업데이트 및 `[버전 선택]`
     * **`모드 내보내기`**: 현재 리소스 버전에 맞는 `SpireAdvisor-*.zip` 모드를 스마트폰 `Download` 폴더로 저장
   * **앱 업데이트 확인**: 상단 **`앱 업데이트 확인`** 버튼으로 새 버전 알림 및 앱 내 업데이트 지원
-* **STS2 런처 바로 실행 및 관리**: [Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher), [StS2 Launcher Mod Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager), [DroidDeck](https://github.com/Droid-Deck/DroidDeck) 원클릭 실행
+* **STS2 런처 바로 실행 및 관리**: [Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher), [StS2 Launcher Mod Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager) 원클릭 실행
   * **`런처 관리`**: 런처가 2개 이상 설치된 경우 기본 런처를 선택·변경할 수 있으며, 기기에 설치된 다른 앱을 검색해 직접 런처 목록에 추가·삭제할 수 있습니다.
 
 ---
@@ -84,5 +84,6 @@ PY_RUNTIME_OUT=dist/py_runtime.tgz python3 scripts/build_runtime.py
 * [YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor) — SpireAdvisor Mod & Inference Server
 * [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet) — SpireNet Reinforcement Learning Checkpoints
 * [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) — Slay the Spire 2 Android Launcher
+* [iunius612/StS2-Launcher_Mod_Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager) — StS2 Launcher Mod Manager & Companion Integration
 * [Termux](https://termux.dev) — ARM64 Bionic Python & PyTorch Packages
 * [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) — 오픈소스 라이선스 및 고지 전문 (Open Source Notices)

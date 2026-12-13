@@ -97,7 +97,7 @@ The following libraries are bundled as transitive runtime dependencies of Termux
 The build recipes, patches, and exact upstream source download URLs for all Termux packages listed above are publicly maintained in the Termux Packages repository:
 - Termux Packages Source: https://github.com/termux/termux-packages
 - Termux APT Repository: https://packages.termux.dev/apt/termux-main/
-- Reproducible Runtime Assembly Script: [`scripts/build_runtime.py`](scripts/build_runtime.py)
+- Runtime Assembly Script: [`scripts/build_runtime.py`](scripts/build_runtime.py)
 
 ---
 
