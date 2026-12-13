@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvRuntimeStatus: TextView
     private lateinit var tvServerStatus: TextView
     private lateinit var tvServerPrereq: TextView
+    private lateinit var tvLauncherManager: TextView
     private lateinit var tvLauncherHint: TextView
     private lateinit var tvModelsVersion: TextView
     private lateinit var tvModelsInfo: TextView
@@ -90,6 +91,7 @@ class MainActivity : AppCompatActivity() {
             tvRuntimeStatus = findViewById(R.id.tvRuntimeStatus)
             tvServerStatus = findViewById(R.id.tvServerStatus)
             tvServerPrereq = findViewById(R.id.tvServerPrereq)
+            tvLauncherManager = findViewById(R.id.tvLauncherManager)
             tvLauncherHint = findViewById(R.id.tvLauncherHint)
             tvModelsVersion = findViewById(R.id.tvModelsVersion)
             tvModelsInfo = findViewById(R.id.tvModelsInfo)
@@ -234,8 +236,13 @@ class MainActivity : AppCompatActivity() {
         refreshLauncherHint()
     }
 
-    private fun installedLaunchers(): List<Pair<String, String>> =
-        launcherPackages.mapNotNull { pkg ->
+    private fun customLauncherPackages(): Set<String> =
+        getSharedPreferences("spire_companion_prefs", Context.MODE_PRIVATE)
+            .getStringSet("custom_launcher_pkgs", null)?.toSet() ?: emptySet()
+
+    private fun installedLaunchers(): List<Pair<String, String>> {
+        val candidates = (launcherPackages + customLauncherPackages().sorted()).distinct()
+        return candidates.mapNotNull { pkg ->
             if (packageManager.getLaunchIntentForPackage(pkg) == null) {
                 null
             } else {
@@ -246,6 +253,7 @@ class MainActivity : AppCompatActivity() {
                 pkg to label
             }
         }
+    }
 
     private fun refreshLauncherHint() {
         val installed = installedLaunchers()
@@ -257,9 +265,9 @@ class MainActivity : AppCompatActivity() {
             .getString("preferred_launcher_pkg", null)
         val matched = installed.firstOrNull { it.first == savedPkg }
         tvLauncherHint.text = if (matched != null) {
-            "기본 런처: ${matched.second} (런처 실행 버튼 길게 눌러 변경)"
+            "기본 런처: ${matched.second}"
         } else {
-            "설치된 런처 ${installed.size}개 감지됨 (실행 시 선택 · 길게 눌러 변경)"
+            "설치된 런처 ${installed.size}개 (실행 시 선택)"
         }
         tvLauncherHint.visibility = View.VISIBLE
     }
@@ -478,20 +486,19 @@ class MainActivity : AppCompatActivity() {
                     if (matched != null) {
                         launchPackage(matched.first)
                     } else {
-                        showLauncherPicker(installed, launchAfterPick = true)
+                        showLauncherManager(launchAfterPick = true)
                     }
                 }
             }
         }
 
         btnLaunchGame.setOnLongClickListener {
-            val installed = installedLaunchers()
-            if (installed.size >= 2) {
-                showLauncherPicker(installed, launchAfterPick = false)
-                true
-            } else {
-                false
-            }
+            showLauncherManager(launchAfterPick = false)
+            true
+        }
+
+        tvLauncherManager.setOnClickListener {
+            showLauncherManager(launchAfterPick = false)
         }
 
         btnDownloadModels.setOnClickListener {
@@ -542,27 +549,179 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showLauncherPicker(installed: List<Pair<String, String>>, launchAfterPick: Boolean) {
+    private fun showLauncherManager(launchAfterPick: Boolean) {
         if (isFinishing || isDestroyed) return
+        val installed = installedLaunchers()
         val prefs = getSharedPreferences("spire_companion_prefs", Context.MODE_PRIVATE)
         val savedPkg = prefs.getString("preferred_launcher_pkg", null)
+        val customSet = customLauncherPackages()
+
+        if (installed.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("런처 관리")
+                .setMessage("감지된 STS2 런처가 없습니다.\n설치된 앱에서 런처를 직접 추가할까요?")
+                .setPositiveButton("런처 추가") { _, _ -> showAddLauncherPicker(launchAfterPick) }
+                .setNegativeButton("닫기", null)
+                .show()
+            return
+        }
+
         val labels = installed.map { (pkg, name) ->
-            if (pkg == savedPkg) "$name (현재 기본)" else name
+            val tags = mutableListOf<String>()
+            if (pkg == savedPkg) tags.add("현재 기본")
+            if (pkg in customSet) tags.add("직접 추가")
+            if (tags.isEmpty()) name else "$name (${tags.joinToString(", ")})"
         }.toTypedArray()
+
         AlertDialog.Builder(this)
-            .setTitle("실행할 런처 선택")
+            .setTitle(if (launchAfterPick) "실행할 런처 선택" else "런처 관리")
             .setItems(labels) { _, which ->
                 val (pkg, name) = installed[which]
-                prefs.edit().putString("preferred_launcher_pkg", pkg).apply()
-                refreshLauncherHint()
-                if (launchAfterPick) {
-                    launchPackage(pkg)
+                if (!launchAfterPick && pkg in customSet) {
+                    AlertDialog.Builder(this)
+                        .setTitle(name)
+                        .setMessage("이 런처에 대해 수행할 작업을 선택하세요.\n($pkg)")
+                        .setPositiveButton("기본으로 설정") { _, _ ->
+                            prefs.edit().putString("preferred_launcher_pkg", pkg).apply()
+                            refreshLauncherHint()
+                            Toast.makeText(this, "기본 런처가 '$name'(으)로 변경되었습니다.", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNeutralButton("목록에서 삭제") { _, _ ->
+                            val updated = customSet - pkg
+                            val editor = prefs.edit().putStringSet("custom_launcher_pkgs", updated)
+                            if (savedPkg == pkg) editor.remove("preferred_launcher_pkg")
+                            editor.apply()
+                            refreshLauncherHint()
+                            Toast.makeText(this, "'$name' 런처를 목록에서 삭제했습니다.", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("취소", null)
+                        .show()
                 } else {
-                    Toast.makeText(this, "기본 런처가 '$name'(으)로 변경되었습니다.", Toast.LENGTH_SHORT).show()
+                    prefs.edit().putString("preferred_launcher_pkg", pkg).apply()
+                    refreshLauncherHint()
+                    if (launchAfterPick) {
+                        launchPackage(pkg)
+                    } else {
+                        Toast.makeText(this, "기본 런처가 '$name'(으)로 변경되었습니다.", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
-            .setNegativeButton("취소", null)
+            .setNeutralButton("런처 추가") { _, _ -> showAddLauncherPicker(launchAfterPick) }
+            .setNegativeButton("닫기", null)
             .show()
+    }
+
+    private fun showAddLauncherPicker(launchAfterPick: Boolean) {
+        if (isFinishing || isDestroyed) return
+        val existing = (launcherPackages + customLauncherPackages()).toSet()
+        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val allApps = packageManager.queryIntentActivities(mainIntent, 0)
+            .mapNotNull { it.activityInfo?.packageName }
+            .distinct()
+            .filter { it != packageName && it !in existing }
+            .map { pkg ->
+                val label = runCatching {
+                    val info = packageManager.getApplicationInfo(pkg, 0)
+                    packageManager.getApplicationLabel(info).toString()
+                }.getOrDefault(pkg)
+                pkg to label
+            }
+            .sortedBy { it.second.lowercase() }
+
+        if (allApps.isEmpty()) {
+            Toast.makeText(this, "추가할 수 있는 앱이 없습니다.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val dp = resources.displayMetrics.density
+        val root = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), 0)
+        }
+        val searchInput = android.widget.EditText(this).apply {
+            hint = "앱 이름 또는 패키지 검색..."
+            isSingleLine = true
+        }
+        val listView = android.widget.ListView(this)
+        val filtered = allApps.toMutableList()
+        val adapter = object : android.widget.ArrayAdapter<Pair<String, String>>(this, 0, filtered) {
+            override fun getView(
+                position: Int,
+                convertView: View?,
+                parent: android.view.ViewGroup
+            ): View {
+                val container = (convertView as? android.widget.LinearLayout)
+                    ?: android.widget.LinearLayout(this@MainActivity).apply {
+                        orientation = android.widget.LinearLayout.VERTICAL
+                        setPadding((8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt())
+                        addView(TextView(this@MainActivity).apply {
+                            textSize = 14f
+                            setTypeface(null, android.graphics.Typeface.BOLD)
+                            setTextColor(Color.parseColor("#CDD6F4"))
+                        })
+                        addView(TextView(this@MainActivity).apply {
+                            textSize = 11f
+                            setTextColor(Color.parseColor("#9399B2"))
+                            isSingleLine = true
+                            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                        })
+                    }
+                val (pkg, name) = filtered[position]
+                (container.getChildAt(0) as TextView).text = name
+                (container.getChildAt(1) as TextView).text = pkg
+                return container
+            }
+        }
+        listView.adapter = adapter
+        root.addView(searchInput)
+        root.addView(
+            listView,
+            android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                (340 * dp).toInt()
+            )
+        )
+
+        searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s?.toString()?.trim()?.lowercase().orEmpty()
+                filtered.clear()
+                if (q.isEmpty()) {
+                    filtered.addAll(allApps)
+                } else {
+                    filtered.addAll(allApps.filter { (pkg, name) ->
+                        name.lowercase().contains(q) || pkg.lowercase().contains(q)
+                    })
+                }
+                adapter.notifyDataSetChanged()
+            }
+        })
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("런처 앱 추가")
+            .setView(root)
+            .setNegativeButton("취소", null)
+            .create()
+
+        listView.setOnItemClickListener { _, _, position, _ ->
+            val (pkg, name) = filtered[position]
+            val prefs = getSharedPreferences("spire_companion_prefs", Context.MODE_PRIVATE)
+            val updated = customLauncherPackages() + pkg
+            prefs.edit()
+                .putStringSet("custom_launcher_pkgs", updated)
+                .putString("preferred_launcher_pkg", pkg)
+                .apply()
+            refreshLauncherHint()
+            dialog.dismiss()
+            if (launchAfterPick) {
+                launchPackage(pkg)
+            } else {
+                Toast.makeText(this, "'$name' 런처를 추가하고 기본으로 설정했습니다.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialog.show()
     }
 
     private fun ensureServerStoppedThen(action: () -> Unit) {

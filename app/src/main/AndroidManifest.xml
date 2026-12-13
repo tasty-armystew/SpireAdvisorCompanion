@@ -16,6 +16,10 @@
         <package android:name="com.megacrit.sts2re" />
         <package android:name="com.droiddeck.launcher" />
         <package android:name="com.game.sts2launcher.modmanager" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
