@@ -116,8 +116,8 @@ object RuntimeManager {
 
     fun missingPrerequisites(context: Context): List<String> {
         val missing = mutableListOf<String>()
-        if (!isRuntimeReady(context)) missing.add("Python 런타임")
-        if (installedModels(context).isEmpty()) missing.add("AI 모델(.pt)")
+        if (!isRuntimeReady(context)) missing.add("런타임")
+        if (installedModels(context).isEmpty()) missing.add("모델")
         // The mod is installed through the launcher, which this app cannot observe (it may have been
         // installed by other means), so saving the zip from here is not a gate for starting the server.
         if (!serverScript(context).exists() || !vocabDir(context).isDirectory) missing.add("서버 리소스")

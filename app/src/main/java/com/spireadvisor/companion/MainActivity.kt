@@ -43,7 +43,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvServerStatus: TextView
     private lateinit var tvServerPrereq: TextView
     private lateinit var tvLauncherManager: TextView
-    private lateinit var tvLauncherHint: TextView
     private lateinit var tvModelsVersion: TextView
     private lateinit var tvModelsInfo: TextView
     private lateinit var tvModelManager: TextView
@@ -92,7 +91,6 @@ class MainActivity : AppCompatActivity() {
             tvServerStatus = findViewById(R.id.tvServerStatus)
             tvServerPrereq = findViewById(R.id.tvServerPrereq)
             tvLauncherManager = findViewById(R.id.tvLauncherManager)
-            tvLauncherHint = findViewById(R.id.tvLauncherHint)
             tvModelsVersion = findViewById(R.id.tvModelsVersion)
             tvModelsInfo = findViewById(R.id.tvModelsInfo)
             tvModelManager = findViewById(R.id.tvModelManager)
@@ -233,7 +231,6 @@ class MainActivity : AppCompatActivity() {
         }
         applyButtonState(btnDownloadMod, "모드 내보내기", "#45475A", "#CDD6F4")
         updateServerButtonState(AdvisorServerService.isRunning.value)
-        refreshLauncherHint()
     }
 
     private fun customLauncherPackages(): Set<String> =
@@ -255,29 +252,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshLauncherHint() {
-        val installed = installedLaunchers()
-        if (installed.size < 2) {
-            tvLauncherHint.visibility = View.GONE
-            return
-        }
-        val savedPkg = getSharedPreferences("spire_companion_prefs", Context.MODE_PRIVATE)
-            .getString("preferred_launcher_pkg", null)
-        val matched = installed.firstOrNull { it.first == savedPkg }
-        tvLauncherHint.text = if (matched != null) {
-            "기본 런처: ${matched.second}"
-        } else {
-            "설치된 런처 ${installed.size}개 (실행 시 선택)"
-        }
-        tvLauncherHint.visibility = View.VISIBLE
-    }
+    private fun refreshLauncherHint() = Unit
 
     private fun updateServerButtonState(running: Boolean) {
         if (running) {
             btnToggleServer.text = "AI 서버 끄기"
             btnToggleServer.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F38BA8"))
             btnToggleServer.setTextColor(Color.parseColor("#11111B"))
-            tvServerPrereq.text = "AI 추론 서버가 실행 중입니다. 앱을 닫아도 계속 돌며, 알림창에서 끌 수 있습니다."
+            tvServerPrereq.text = "AI 추론 서버가 동작 중입니다."
             tvServerPrereq.setTextColor(Color.parseColor("#A6E3A1"))
             return
         }
@@ -291,7 +273,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             btnToggleServer.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#45475A"))
             btnToggleServer.setTextColor(Color.parseColor("#7F849C"))
-            tvServerPrereq.text = "비활성화 사유 — 미준비: ${missing.joinToString(", ")}"
+            tvServerPrereq.text = "미준비: ${missing.joinToString(", ")}"
             tvServerPrereq.setTextColor(Color.parseColor("#F9E2AF"))
         }
     }
@@ -551,12 +533,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun showLauncherManager(launchAfterPick: Boolean) {
         if (isFinishing || isDestroyed) return
-        val installed = installedLaunchers()
+        val items = installedLaunchers().toMutableList()
         val prefs = getSharedPreferences("spire_companion_prefs", Context.MODE_PRIVATE)
-        val savedPkg = prefs.getString("preferred_launcher_pkg", null)
-        val customSet = customLauncherPackages()
 
-        if (installed.isEmpty()) {
+        if (items.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle("런처 관리")
                 .setMessage("감지된 STS2 런처가 없습니다.\n설치된 앱에서 런처를 직접 추가할까요?")
@@ -566,49 +546,81 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val labels = installed.map { (pkg, name) ->
-            val tags = mutableListOf<String>()
-            if (pkg == savedPkg) tags.add("현재 기본")
-            if (pkg in customSet) tags.add("직접 추가")
-            if (tags.isEmpty()) name else "$name (${tags.joinToString(", ")})"
-        }.toTypedArray()
+        val dp = resources.displayMetrics.density
+        var dialog: AlertDialog? = null
+        val adapter = object : android.widget.ArrayAdapter<Pair<String, String>>(this, 0, items) {
+            override fun getView(
+                position: Int,
+                convertView: View?,
+                parent: android.view.ViewGroup
+            ): View {
+                val row = (convertView as? android.widget.LinearLayout)
+                    ?: android.widget.LinearLayout(this@MainActivity).apply {
+                        orientation = android.widget.LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        setPadding((20 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (10 * dp).toInt())
+                        addView(TextView(this@MainActivity).apply {
+                            layoutParams = android.widget.LinearLayout.LayoutParams(
+                                0,
+                                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                                1f
+                            )
+                            textSize = 15f
+                            setTextColor(Color.parseColor("#CDD6F4"))
+                        })
+                        addView(TextView(this@MainActivity).apply {
+                            setBackgroundResource(R.drawable.bg_chip_button)
+                            setPadding((10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
+                            text = "삭제"
+                            textSize = 11f
+                            setTypeface(null, android.graphics.Typeface.BOLD)
+                            setTextColor(Color.parseColor("#F38BA8"))
+                        })
+                    }
+                val (pkg, name) = items[position]
+                val savedPkg = prefs.getString("preferred_launcher_pkg", null)
+                val customSet = customLauncherPackages()
+                val titleView = row.getChildAt(0) as TextView
+                val deleteBtn = row.getChildAt(1) as TextView
 
-        AlertDialog.Builder(this)
-            .setTitle(if (launchAfterPick) "실행할 런처 선택" else "런처 관리")
-            .setItems(labels) { _, which ->
-                val (pkg, name) = installed[which]
-                if (!launchAfterPick && pkg in customSet) {
-                    AlertDialog.Builder(this)
-                        .setTitle(name)
-                        .setMessage("이 런처에 대해 수행할 작업을 선택하세요.\n($pkg)")
-                        .setPositiveButton("기본으로 설정") { _, _ ->
-                            prefs.edit().putString("preferred_launcher_pkg", pkg).apply()
-                            refreshLauncherHint()
-                            Toast.makeText(this, "기본 런처가 '$name'(으)로 변경되었습니다.", Toast.LENGTH_SHORT).show()
-                        }
-                        .setNeutralButton("목록에서 삭제") { _, _ ->
-                            val updated = customSet - pkg
-                            val editor = prefs.edit().putStringSet("custom_launcher_pkgs", updated)
-                            if (savedPkg == pkg) editor.remove("preferred_launcher_pkg")
-                            editor.apply()
-                            refreshLauncherHint()
-                            Toast.makeText(this, "'$name' 런처를 목록에서 삭제했습니다.", Toast.LENGTH_SHORT).show()
-                        }
-                        .setNegativeButton("취소", null)
-                        .show()
-                } else {
+                titleView.text = if (pkg == savedPkg) "$name (현재 기본)" else name
+                row.setOnClickListener {
                     prefs.edit().putString("preferred_launcher_pkg", pkg).apply()
-                    refreshLauncherHint()
+                    dialog?.dismiss()
                     if (launchAfterPick) {
                         launchPackage(pkg)
                     } else {
-                        Toast.makeText(this, "기본 런처가 '$name'(으)로 변경되었습니다.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "기본 런처가 '$name'(으)로 변경되었습니다.", Toast.LENGTH_SHORT).show()
                     }
                 }
+                if (pkg in customSet) {
+                    deleteBtn.visibility = View.VISIBLE
+                    deleteBtn.setOnClickListener {
+                        val updated = customSet - pkg
+                        val editor = prefs.edit().putStringSet("custom_launcher_pkgs", updated)
+                        if (savedPkg == pkg) editor.remove("preferred_launcher_pkg")
+                        editor.apply()
+                        items.clear()
+                        items.addAll(installedLaunchers())
+                        notifyDataSetChanged()
+                        Toast.makeText(this@MainActivity, "'$name' 런처를 삭제했습니다.", Toast.LENGTH_SHORT).show()
+                        if (items.isEmpty()) dialog?.dismiss()
+                    }
+                } else {
+                    deleteBtn.visibility = View.GONE
+                    deleteBtn.setOnClickListener(null)
+                }
+                return row
             }
+        }
+
+        dialog = AlertDialog.Builder(this)
+            .setTitle(if (launchAfterPick) "실행할 런처 선택" else "런처 관리")
+            .setAdapter(adapter, null)
             .setNeutralButton("런처 추가") { _, _ -> showAddLauncherPicker(launchAfterPick) }
             .setNegativeButton("닫기", null)
-            .show()
+            .create()
+        dialog.show()
     }
 
     private fun showAddLauncherPicker(launchAfterPick: Boolean) {

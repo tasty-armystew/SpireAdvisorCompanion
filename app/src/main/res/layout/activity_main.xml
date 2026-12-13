@@ -155,16 +155,6 @@
                         android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvLauncherHint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text=""
-                    android:textColor="#7F849C"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -238,7 +228,7 @@
                         android:focusable="true"
                         android:paddingHorizontal="7dp"
                         android:paddingVertical="3dp"
-                        android:text="버전 선택 ▾"
+                        android:text="버전 선택"
                         android:textColor="#89B4FA"
                         android:textSize="11sp"
                         android:textStyle="bold" />
@@ -342,7 +332,7 @@
                         android:focusable="true"
                         android:paddingHorizontal="7dp"
                         android:paddingVertical="3dp"
-                        android:text="버전 선택 ▾"
+                        android:text="버전 선택"
                         android:textColor="#89B4FA"
                         android:textSize="11sp"
                         android:textStyle="bold" />
