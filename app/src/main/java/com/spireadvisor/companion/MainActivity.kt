@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvRuntimeStatus: TextView
     private lateinit var tvServerStatus: TextView
     private lateinit var tvServerPrereq: TextView
+    private lateinit var tvLauncherHint: TextView
     private lateinit var tvModelsVersion: TextView
     private lateinit var tvModelsInfo: TextView
     private lateinit var tvModelManager: TextView
@@ -70,8 +71,8 @@ class MainActivity : AppCompatActivity() {
     /** Launchers this app can start, in order of preference. */
     private val launcherPackages = listOf(
         "com.megacrit.sts2re",
-        "com.droiddeck.launcher",
-        "com.game.sts2launcher.modmanager"
+        "com.game.sts2launcher.modmanager",
+        "com.droiddeck.launcher"
     )
 
     /** System file picker for model files the user downloaded themselves (for example Dread checkpoints). */
@@ -89,6 +90,7 @@ class MainActivity : AppCompatActivity() {
             tvRuntimeStatus = findViewById(R.id.tvRuntimeStatus)
             tvServerStatus = findViewById(R.id.tvServerStatus)
             tvServerPrereq = findViewById(R.id.tvServerPrereq)
+            tvLauncherHint = findViewById(R.id.tvLauncherHint)
             tvModelsVersion = findViewById(R.id.tvModelsVersion)
             tvModelsInfo = findViewById(R.id.tvModelsInfo)
             tvModelManager = findViewById(R.id.tvModelManager)
@@ -229,6 +231,37 @@ class MainActivity : AppCompatActivity() {
         }
         applyButtonState(btnDownloadMod, "모드 내보내기", "#45475A", "#CDD6F4")
         updateServerButtonState(AdvisorServerService.isRunning.value)
+        refreshLauncherHint()
+    }
+
+    private fun installedLaunchers(): List<Pair<String, String>> =
+        launcherPackages.mapNotNull { pkg ->
+            if (packageManager.getLaunchIntentForPackage(pkg) == null) {
+                null
+            } else {
+                val label = runCatching {
+                    val info = packageManager.getApplicationInfo(pkg, 0)
+                    packageManager.getApplicationLabel(info).toString()
+                }.getOrDefault(pkg)
+                pkg to label
+            }
+        }
+
+    private fun refreshLauncherHint() {
+        val installed = installedLaunchers()
+        if (installed.size < 2) {
+            tvLauncherHint.visibility = View.GONE
+            return
+        }
+        val savedPkg = getSharedPreferences("spire_companion_prefs", Context.MODE_PRIVATE)
+            .getString("preferred_launcher_pkg", null)
+        val matched = installed.firstOrNull { it.first == savedPkg }
+        tvLauncherHint.text = if (matched != null) {
+            "기본 런처: ${matched.second} (런처 실행 버튼 길게 눌러 변경)"
+        } else {
+            "설치된 런처 ${installed.size}개 감지됨 (실행 시 선택 · 길게 눌러 변경)"
+        }
+        tvLauncherHint.visibility = View.VISIBLE
     }
 
     private fun updateServerButtonState(running: Boolean) {
@@ -430,18 +463,34 @@ class MainActivity : AppCompatActivity() {
                 AdvisorServerService.start(this)
                 maybePromptBatteryOptimization()
             }
-            var launched = false
-            for (pkg in launcherPackages) {
-                val intent = packageManager.getLaunchIntentForPackage(pkg)
-                if (intent != null) {
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(intent)
-                    launched = true
-                    break
+            val installed = installedLaunchers()
+            when {
+                installed.isEmpty() -> {
+                    Toast.makeText(this, "설치된 STS2 런처를 찾을 수 없습니다. 런처를 직접 실행해 주세요.", Toast.LENGTH_LONG).show()
+                }
+                installed.size == 1 -> {
+                    launchPackage(installed.first().first)
+                }
+                else -> {
+                    val savedPkg = getSharedPreferences("spire_companion_prefs", Context.MODE_PRIVATE)
+                        .getString("preferred_launcher_pkg", null)
+                    val matched = installed.firstOrNull { it.first == savedPkg }
+                    if (matched != null) {
+                        launchPackage(matched.first)
+                    } else {
+                        showLauncherPicker(installed, launchAfterPick = true)
+                    }
                 }
             }
-            if (!launched) {
-                Toast.makeText(this, "설치된 STS2 런처를 찾을 수 없습니다. 런처를 직접 실행해 주세요.", Toast.LENGTH_LONG).show()
+        }
+
+        btnLaunchGame.setOnLongClickListener {
+            val installed = installedLaunchers()
+            if (installed.size >= 2) {
+                showLauncherPicker(installed, launchAfterPick = false)
+                true
+            } else {
+                false
             }
         }
 
@@ -481,6 +530,39 @@ class MainActivity : AppCompatActivity() {
 
         tvModelsHistory.setOnClickListener { openModelsHistoryPicker() }
         tvServerHistory.setOnClickListener { openServerHistoryPicker() }
+    }
+
+    private fun launchPackage(pkg: String) {
+        val intent = packageManager.getLaunchIntentForPackage(pkg)
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } else {
+            Toast.makeText(this, "선택한 런처를 실행할 수 없습니다.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showLauncherPicker(installed: List<Pair<String, String>>, launchAfterPick: Boolean) {
+        if (isFinishing || isDestroyed) return
+        val prefs = getSharedPreferences("spire_companion_prefs", Context.MODE_PRIVATE)
+        val savedPkg = prefs.getString("preferred_launcher_pkg", null)
+        val labels = installed.map { (pkg, name) ->
+            if (pkg == savedPkg) "$name (현재 기본)" else name
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("실행할 런처 선택")
+            .setItems(labels) { _, which ->
+                val (pkg, name) = installed[which]
+                prefs.edit().putString("preferred_launcher_pkg", pkg).apply()
+                refreshLauncherHint()
+                if (launchAfterPick) {
+                    launchPackage(pkg)
+                } else {
+                    Toast.makeText(this, "기본 런처가 '$name'(으)로 변경되었습니다.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("취소", null)
+            .show()
     }
 
     private fun ensureServerStoppedThen(action: () -> Unit) {

@@ -132,6 +132,16 @@
                     android:text="준비 확인 중..."
                     android:textColor="#F9E2AF"
                     android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvLauncherHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text=""
+                    android:textColor="#7F849C"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
