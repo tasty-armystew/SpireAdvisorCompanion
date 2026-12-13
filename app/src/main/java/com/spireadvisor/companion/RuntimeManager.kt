@@ -615,8 +615,9 @@ object RuntimeManager {
     private fun fetchContentLength(urlStr: String): Long = runCatching {
         var currentUrl = urlStr
         var redirects = 0
-        while (true) {
-            if (!currentUrl.startsWith("https://")) return@runCatching -1L
+        var result = -1L
+        while (redirects <= 5) {
+            if (!currentUrl.startsWith("https://")) break
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = "HEAD"
@@ -625,19 +626,19 @@ object RuntimeManager {
                 setRequestProperty("User-Agent", "SpireAdvisorCompanion/1.0")
             }
             val code = conn.responseCode
-            if (code in 300..399 && redirects < 5) {
+            if (code in 300..399) {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
-                if (loc.isNullOrBlank()) return@runCatching -1L
+                if (loc.isNullOrBlank()) break
                 currentUrl = URL(URL(currentUrl), loc).toString()
                 redirects++
                 continue
             }
-            val len = if (code in 200..299) conn.contentLengthLong else -1L
+            if (code in 200..299) result = conn.contentLengthLong
             conn.disconnect()
-            return@runCatching len
+            break
         }
-        -1L
+        result
     }.getOrDefault(-1L)
 
     fun downloadLatestModToDownloads(

@@ -25,13 +25,14 @@
 * **게임 중 서버 우선순위 보호 (지원 런처 한정)**
   * 지원 런처가 게임 실행 중 이 앱에 연결해, 안드로이드가 메모리 부족 시 AI 서버를 다른 백그라운드 앱보다 먼저 종료하지 않도록 합니다. 현재 [StS2 Launcher Mod Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager) v0.4.3 이상이 지원합니다. 런처가 지원하지 않으면 아무 동작도 하지 않습니다.
 * **업데이트 확인 및 원클릭 관리**
-  * **SpireAdvisor 모델 (`.pt`)**: [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet/releases) 릴리스 다운로드·업데이트 확인 및 `[버전 선택 ▾]`
+  * **SpireAdvisor 모델 (`.pt`)**: [YuuLuo/spirenet](https://github.com/YuuLuo/spirenet/releases) 릴리스 다운로드·업데이트 확인 및 `[버전 선택]`
     * **`모델 가져오기`**: 직접 받은 `.pt`(예: Dread 체크포인트)를 앱 전용 모델 폴더로 복사 (동일 종류/직업 충돌 시 `교체 / 유지 / 취소` 선택)
     * **`모델 관리`**: 설치된 모델 목록 확인, 개별 삭제 및 `기본 모델 다시 받기` 지원 (모델 업데이트 시 직접 추가한 모델은 보존)
-  * **SpireAdvisor 리소스**: [YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor/releases) 릴리스 태그 기준으로 서버 코드(`server/`, `vocab/`) 설치·업데이트 및 `[버전 선택 ▾]`
+  * **SpireAdvisor 리소스**: [YuuLuo/spire-advisor](https://github.com/YuuLuo/spire-advisor/releases) 릴리스 태그 기준으로 서버 코드(`server/`, `vocab/`) 설치·업데이트 및 `[버전 선택]`
     * **`모드 내보내기`**: 현재 리소스 버전에 맞는 `SpireAdvisor-*.zip` 모드를 스마트폰 `Download` 폴더로 저장
   * **앱 업데이트 확인**: 상단 **`앱 업데이트 확인`** 버튼으로 새 버전 알림 및 앱 내 업데이트 지원
-* **STS2 런처 바로 실행**: [Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher), DroidDeck, [StS2 Launcher Mod Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager) 원클릭 실행
+* **STS2 런처 바로 실행 및 관리**: [Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher), [StS2 Launcher Mod Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager), DroidDeck 원클릭 실행
+  * **`런처 관리`**: 런처가 2개 이상 설치된 경우 기본 런처를 선택·변경할 수 있으며, 기기에 설치된 다른 앱을 검색해 직접 런처 목록에 추가·삭제할 수 있습니다.
 
 ---
 

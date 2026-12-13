@@ -12,8 +12,8 @@ android {
         minSdk = 24
         // targetSdk 28 allows executing the bundled Termux ARM64 Python binary from app filesDir on Android 10+
         targetSdk = 28
-        versionCode = 34
-        versionName = "0.1.8-beta3"
+        versionCode = 35
+        versionName = "0.1.8"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
